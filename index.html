@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Teal: Job Hunting on Easy Mode — 16-Bit Platformer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Playfair+Display:ital,wght@1,500&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="arcade-shell">
+    <header class="arcade-topbar">
+      <div class="brand-lockup">
+        <span class="brand-wordmark">teal</span>
+        <span class="brand-bird" aria-hidden="true">
+          <svg viewBox="0 0 28 24" width="24" height="20" fill="none">
+            <path d="M2 5C2 2.8 3.8 1 6 1H16C19.3 1 22 3.7 22 7V9L27 7.5L24.5 12L27 16.5L22 15V17C22 20.3 19.3 23 16 23H6C3.8 23 2 21.2 2 19V5Z" fill="#F8F7F2"/>
+            <rect x="7" y="6" width="9" height="9" rx="2" fill="#0A2B26"/>
+            <rect x="10.5" y="9" width="3.5" height="3.5" rx="0.6" fill="#F8F7F2"/>
+          </svg>
+        </span>
+        <span class="brand-tagline">Your career companion.</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-sound" class="pixel-btn" type="button" title="Toggle Chiptune Audio (M)">SFX: ON</button>
+        <button id="btn-pause" class="pixel-btn" type="button" title="Pause Game (P)">PAUSE</button>
+        <button id="btn-restart" class="pixel-btn" type="button" title="Restart Level (R)">RESTART</button>
+      </div>
+    </header>
+
+    <main class="stage-frame">
+      <canvas id="game-canvas" width="960" height="540" aria-label="Teal 16-bit Job Hunting Platformer"></canvas>
+
+      <!-- Live Achievement Toast Overlay -->
+      <div id="achievement-toast" class="achievement-toast" aria-live="polite">
+        <div class="trophy-icon" aria-hidden="true">🏆</div>
+        <div class="achievement-copy">
+          <div class="achievement-kicker">ACHIEVEMENT UNLOCKED</div>
+          <div id="achievement-title" class="achievement-title">RECRUITER REPLIED</div>
+        </div>
+      </div>
+
+      <!-- Title / Start Overlay -->
+      <div id="screen-title" class="overlay-screen active">
+        <div class="title-card">
+          <div class="title-badge">
+            <span class="badge-dot"></span> 16-BIT CAREER QUEST · WORLD 1-1
+          </div>
+          <h1 class="pixel-headline">
+            <span class="headline-white">JOB HUNTING</span>
+            <span class="headline-row">
+              <span class="headline-white">ON</span>
+              <span class="headline-gold">EASY MODE.</span>
+            </span>
+          </h1>
+          <p class="title-subtitle">
+            Guide the <strong>Teal bird</strong> from <span>RESUME</span> to <span>OFFER</span>. Stomp auto-reject bots, leap over the <span>GHOSTED</span> chasm, and unlock recruiter achievements.
+          </p>
+
+          <div class="mode-picker" role="radiogroup" aria-label="Difficulty mode">
+            <button id="mode-easy" class="mode-option selected" type="button" data-mode="easy">
+              <span class="mode-name">EASY MODE <small>(TEAL EQUIPPED)</small></span>
+              <span class="mode-desc">3 Hearts · Double-Jump Wing Boost · Checkpoints</span>
+            </button>
+            <button id="mode-hard" class="mode-option" type="button" data-mode="hard">
+              <span class="mode-name">HARD MODE <small>(SOLO HUNT)</small></span>
+              <span class="mode-desc">2 Hearts · Classic Single Jump · Faster Ghosts</span>
+            </button>
+          </div>
+
+          <button id="btn-start" class="start-btn" type="button">▶ PRESS START</button>
+
+          <div class="controls-strip">
+            <span><kbd>A</kbd><kbd>D</kbd> or <kbd>LEFT</kbd><kbd>RIGHT</kbd> Run</span>
+            <span><kbd>SPACE</kbd> / <kbd>W</kbd> / <kbd>UP</kbd> Jump (×2 Wing Boost)</span>
+            <span><kbd>M</kbd> Mute</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="screen-pause" class="overlay-screen">
+        <div class="modal-card">
+          <div class="modal-kicker">COFFEE BREAK</div>
+          <h2 class="modal-title">PAUSED</h2>
+          <p class="modal-text">Catch your breath. Your checkpoints and XP are saved.</p>
+          <div class="modal-actions">
+            <button id="btn-resume" class="start-btn" type="button">▶ RESUME</button>
+            <button id="btn-pause-title" class="pixel-btn lg" type="button">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="screen-gameover" class="overlay-screen">
+        <div class="modal-card danger">
+          <div class="modal-kicker">UNFORTUNATELY, WE'VE DECIDED TO MOVE FORWARD...</div>
+          <h2 class="modal-title">GHOSTED!</h2>
+          <p id="gameover-stats" class="modal-text">Don't worry — every great offer takes a few runs.</p>
+          <div class="modal-actions">
+            <button id="btn-retry-checkpoint" class="start-btn" type="button">↺ RETRY FROM CHECKPOINT</button>
+            <button id="btn-retry-full" class="pixel-btn lg" type="button">FULL RESTART</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory / Offer Overlay -->
+      <div id="screen-victory" class="overlay-screen">
+        <div class="modal-card victory">
+          <div class="modal-kicker gold">🏆 ACHIEVEMENT UNLOCKED</div>
+          <h2 class="modal-title gold">OFFER ACCEPTED!</h2>
+          <p class="modal-text">You cleared the Ghosted chasm and planted the Teal flag!</p>
+          <div id="victory-stats" class="stats-grid"></div>
+          <div class="modal-actions">
+            <button id="btn-play-again" class="start-btn" type="button">▶ PLAY AGAIN</button>
+            <button id="btn-switch-mode" class="pixel-btn lg" type="button">TRY HARD MODE</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Touch Controls for Mobile / Tablet -->
+      <div class="touch-controls" aria-hidden="true">
+        <div class="touch-dpad">
+          <button class="touch-btn" data-key="left">◀</button>
+          <button class="touch-btn" data-key="right">▶</button>
+        </div>
+        <button class="touch-btn touch-jump" data-key="jump">JUMP</button>
+      </div>
+    </main>
+
+    <footer class="arcade-footer">
+      <div class="legend-items">
+        <span><i class="dot gold"></i> <strong>? Blocks</strong>: Keyword Coins, Teal Shield & Warm Referral Star</span>
+        <span><i class="dot mint"></i> <strong>Checkpoints</strong>: RESUME → INTRO → INTERVIEW → OFFER</span>
+        <span><i class="dot red"></i> <strong>Stomp</strong> Auto-Reject Bots & Ghosts from above!</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="src/audio.js"></script>
+  <script src="src/sprites.js"></script>
+  <script src="src/levels.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>
