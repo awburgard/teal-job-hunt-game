@@ -2,11 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#051816" />
   <title>Teal: Job Hunting on Easy Mode — 16-Bit Platformer</title>
+  <meta property="og:title" content="Teal: Job Hunting on Easy Mode — 16-Bit Platformer" />
+  <meta property="og:description" content="Play the 4-world 16-bit Mario-style job hunting game, climb the weekly leaderboard, and win Teal Pro credits!" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Playfair+Display:ital,wght@1,500&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Playfair+Display:ital,wght@1,500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -24,10 +28,11 @@
         <span class="brand-tagline">Your career companion.</span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-leaderboard" class="pixel-btn gold-outline" type="button" title="Global Leaderboard &amp; Weekly Giveaway">🏆 <span class="btn-label">SCORES</span></button>
         <button id="btn-worlds" class="pixel-btn" type="button" title="Select World">WORLDS</button>
-        <button id="btn-sound" class="pixel-btn" type="button" title="Toggle Chiptune Audio (M)">SFX: ON</button>
-        <button id="btn-pause" class="pixel-btn" type="button" title="Pause Game (P)">PAUSE</button>
-        <button id="btn-restart" class="pixel-btn" type="button" title="Restart World (R)">RESTART</button>
+        <button id="btn-sound" class="pixel-btn icon-compact" type="button" title="Toggle Chiptune Audio (M)">🔊</button>
+        <button id="btn-pause" class="pixel-btn icon-compact" type="button" title="Pause Game (P)">⏸</button>
+        <button id="btn-restart" class="pixel-btn icon-compact" type="button" title="Restart World (R)">↺</button>
       </div>
     </header>
 
@@ -47,7 +52,7 @@
       <div id="screen-title" class="overlay-screen active">
         <div class="title-card">
           <div class="title-badge">
-            <span class="badge-dot"></span> 16-BIT CAREER QUEST · 4 WORLDS + BOSS
+            <span class="badge-dot"></span> WEEKLY #1 WINS TEAL PRO CREDITS
           </div>
           <h1 class="pixel-headline">
             <span class="headline-white">JOB HUNTING</span>
@@ -57,7 +62,7 @@
             </span>
           </h1>
           <p class="title-subtitle">
-            Guide the <strong>Teal bird</strong> across 4 worlds — dodge <span>5-Yr Lasers</span>, <span>Waitlist Blocks</span>, <span>Scope Creep</span>, and defeat <span>THE LOWBALL OFFER</span>!
+            Guide the <strong>Teal bird</strong> across 4 worlds, defeat <span>THE LOWBALL OFFER</span>, share your score card, and climb the weekly leaderboard.
           </p>
 
           <!-- 4-World Selector -->
@@ -87,16 +92,19 @@
               <span class="mode-desc">3 Hearts · Double-Jump Wing Boost · Checkpoints</span>
             </button>
             <button id="mode-hard" class="mode-option" type="button" data-mode="hard">
-              <span class="mode-name">HARD MODE <small>(SOLO HUNT)</small></span>
+              <span class="mode-name">HARD MODE <small>(×1.25 SCORE)</small></span>
               <span class="mode-desc">2 Hearts · Classic Single Jump · Faster Enemies</span>
             </button>
           </div>
 
-          <button id="btn-start" class="start-btn" type="button">▶ PRESS START</button>
+          <div class="title-cta-row">
+            <button id="btn-start" class="start-btn" type="button">▶ PRESS START</button>
+            <button id="btn-title-leaderboard" class="pixel-btn lg gold-outline" type="button">🏆 LEADERBOARD</button>
+          </div>
 
           <div class="controls-strip">
             <span><kbd>A</kbd><kbd>D</kbd> or <kbd>LEFT</kbd><kbd>RIGHT</kbd> Run</span>
-            <span><kbd>SPACE</kbd> / <kbd>W</kbd> / <kbd>UP</kbd> Jump (×2 Wing Boost)</span>
+            <span><kbd>SPACE</kbd> / <kbd>W</kbd> / <kbd>UP</kbd> Jump</span>
             <span><kbd>M</kbd> Mute</span>
           </div>
         </div>
@@ -123,49 +131,107 @@
           <p id="gameover-stats" class="modal-text">Don't worry — every great offer takes a few runs.</p>
           <div class="modal-actions">
             <button id="btn-retry-checkpoint" class="start-btn" type="button">↺ RETRY CHECKPOINT</button>
+            <button id="btn-gameover-submit" class="pixel-btn lg gold-outline" type="button">🏆 SUBMIT &amp; SHARE</button>
             <button id="btn-retry-full" class="pixel-btn lg" type="button">RESTART WORLD</button>
-            <button id="btn-gameover-worlds" class="pixel-btn lg" type="button">WORLDS</button>
           </div>
         </div>
       </div>
 
-      <!-- World Clear / Grand Victory Overlay -->
+      <!-- World Clear / Victory + Submit Score & Share Overlay -->
       <div id="screen-victory" class="overlay-screen">
-        <div class="modal-card victory">
+        <div class="modal-card victory wide-modal">
           <div id="victory-kicker" class="modal-kicker gold">🏆 STAGE CLEAR!</div>
           <h2 id="victory-title" class="modal-title gold">OFFER ACCEPTED!</h2>
           <p id="victory-text" class="modal-text">You cleared the stage and planted the Teal flag!</p>
           <div id="victory-stats" class="stats-grid"></div>
+
+          <!-- Leaderboard Submission & Weekly Teal Pro Giveaway Sign-Up -->
+          <form id="score-submit-form" class="submit-box">
+            <div class="submit-box-header">
+              <span>🏆 POST TO LEADERBOARD</span>
+              <span class="giveaway-tag">🎁 #1 WINS TEAL PRO CREDITS</span>
+            </div>
+            <div class="submit-inputs">
+              <input id="input-player-name" type="text" maxlength="18" placeholder="Your name / handle *" autocomplete="nickname" required />
+              <input id="input-player-email" type="email" maxlength="120" placeholder="Email (optional — win Teal Pro!)" autocomplete="email" />
+              <button id="btn-submit-score" class="pixel-btn gold-solid" type="submit">SUBMIT</button>
+            </div>
+            <div id="submit-feedback" class="submit-feedback"></div>
+          </form>
+
+          <!-- Social Share Bar -->
+          <div class="share-bar">
+            <button id="btn-share-linkedin" class="share-btn linkedin" type="button">in LINKEDIN</button>
+            <button id="btn-share-x" class="share-btn twitter" type="button">𝕏 POST</button>
+            <button id="btn-share-copy" class="share-btn copy" type="button">📋 COPY</button>
+            <button id="btn-share-card" class="share-btn card" type="button">⬇ CARD PNG</button>
+          </div>
+
           <div class="modal-actions">
             <button id="btn-next-world" class="start-btn" type="button">▶ NEXT WORLD</button>
+            <button id="btn-victory-leaderboard" class="pixel-btn lg gold-outline" type="button">🏆 LEADERBOARD</button>
             <button id="btn-play-again" class="pixel-btn lg" type="button">REPLAY</button>
-            <button id="btn-switch-mode" class="pixel-btn lg" type="button">WORLD SELECT</button>
           </div>
         </div>
       </div>
 
-      <!-- Touch Controls for Mobile / Tablet -->
-      <div class="touch-controls" aria-hidden="true">
-        <div class="touch-dpad">
-          <button class="touch-btn" data-key="left">◀</button>
-          <button class="touch-btn" data-key="right">▶</button>
+      <!-- Global Leaderboard & Weekly Giveaway Modal -->
+      <div id="screen-leaderboard" class="overlay-screen">
+        <div class="modal-card leaderboard-card">
+          <div class="lb-header">
+            <div>
+              <div class="modal-kicker gold" style="margin-bottom:4px;text-align:left;">🏆 TEAL ARCADE LEADERBOARD</div>
+              <div id="lb-contest-banner" class="lb-contest-banner">
+                Weekly #1 wins <strong>1 Month of Teal Pro Credits</strong> · Ends in <span id="lb-countdown">--d --h --m</span>
+              </div>
+            </div>
+            <button id="btn-close-leaderboard" class="pixel-btn" type="button">✕</button>
+          </div>
+
+          <div class="lb-tabs">
+            <button class="lb-tab active" type="button" data-scope="weekly">THIS WEEK</button>
+            <button class="lb-tab" type="button" data-scope="alltime">ALL-TIME</button>
+            <button class="lb-tab" type="button" data-scope="winners">WINNERS</button>
+          </div>
+
+          <div id="lb-body" class="lb-body">
+            <div class="lb-loading">Loading live scores...</div>
+          </div>
+
+          <div class="lb-footer-note">
+            Emails stay 100% private and are only used to send Teal Pro credits to the #1 weekly winner.
+          </div>
         </div>
-        <button class="touch-btn touch-jump" data-key="jump">JUMP</button>
       </div>
     </main>
 
+    <!-- Dedicated Mobile Handheld Controller Deck (sits cleanly below canvas in portrait, overlays corners in landscape!) -->
+    <section id="mobile-deck" class="mobile-deck" aria-label="Touch Controls">
+      <div id="touch-dpad" class="touch-dpad">
+        <button class="touch-btn dpad-left" data-key="left" type="button" aria-label="Move Left">◀</button>
+        <button class="touch-btn dpad-right" data-key="right" type="button" aria-label="Move Right">▶</button>
+      </div>
+      <div class="mobile-deck-hint">TEAL HANDHELD</div>
+      <div class="touch-actions">
+        <button class="touch-btn touch-jump" data-key="jump" type="button" aria-label="Jump">JUMP</button>
+      </div>
+    </section>
+
     <footer class="arcade-footer">
       <div class="legend-items">
-        <span><i class="dot gold"></i> <strong>New Obstacles</strong>: Waitlist Blocks, LinkedIn Conveyors, 5-Yr Lasers &amp; Boss Arena</span>
+        <span><i class="dot gold"></i> <strong>Weekly Contest</strong>: #1 signed-up score wins Teal Pro credits</span>
         <span><i class="dot mint"></i> <strong>4 Worlds</strong>: Apply → Interview → Sky Climb → Offer Boss</span>
-        <span><i class="dot red"></i> <strong>Stomp</strong> ATS Bots, Ghosts, Take-Homes, Scope Creep &amp; Lowball Boss!</span>
+        <span><i class="dot red"></i> <strong>Hard Mode</strong>: ×1.25 Score Multiplier</span>
       </div>
     </footer>
   </div>
 
+  <!-- Live Railway API URL (set for GitHub Pages cross-origin sync; same-origin used when served directly from Railway) -->
+  <script>window.TEAL_LEADERBOARD_API = "https://teal-arcade-production.up.railway.app";</script>
   <script src="src/audio.js"></script>
   <script src="src/sprites.js"></script>
   <script src="src/levels.js"></script>
+  <script src="src/social.js"></script>
   <script src="src/game.js"></script>
 </body>
 </html>

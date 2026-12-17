@@ -10,6 +10,7 @@
   const screenPause = document.getElementById("screen-pause");
   const screenGameOver = document.getElementById("screen-gameover");
   const screenVictory = document.getElementById("screen-victory");
+  const screenLeaderboard = document.getElementById("screen-leaderboard");
   const toastEl = document.getElementById("achievement-toast");
   const toastTitleEl = document.getElementById("achievement-title");
   const gameoverStatsEl = document.getElementById("gameover-stats");
@@ -19,6 +20,10 @@
   const victoryStatsEl = document.getElementById("victory-stats");
   const worldDescEl = document.getElementById("world-desc");
 
+  const btnLeaderboard = document.getElementById("btn-leaderboard");
+  const btnTitleLeaderboard = document.getElementById("btn-title-leaderboard");
+  const btnVictoryLeaderboard = document.getElementById("btn-victory-leaderboard");
+  const btnCloseLeaderboard = document.getElementById("btn-close-leaderboard");
   const btnWorlds = document.getElementById("btn-worlds");
   const btnSound = document.getElementById("btn-sound");
   const btnPause = document.getElementById("btn-pause");
@@ -27,13 +32,27 @@
   const btnResume = document.getElementById("btn-resume");
   const btnPauseTitle = document.getElementById("btn-pause-title");
   const btnRetryCheckpoint = document.getElementById("btn-retry-checkpoint");
+  const btnGameOverSubmit = document.getElementById("btn-gameover-submit");
   const btnRetryFull = document.getElementById("btn-retry-full");
-  const btnGameOverWorlds = document.getElementById("btn-gameover-worlds");
   const btnNextWorld = document.getElementById("btn-next-world");
   const btnPlayAgain = document.getElementById("btn-play-again");
-  const btnSwitchMode = document.getElementById("btn-switch-mode");
   const modeButtons = document.querySelectorAll(".mode-option");
   const worldChips = document.querySelectorAll(".world-chip");
+
+  // Social / Leaderboard elements
+  const scoreSubmitForm = document.getElementById("score-submit-form");
+  const inputPlayerName = document.getElementById("input-player-name");
+  const inputPlayerEmail = document.getElementById("input-player-email");
+  const btnSubmitScore = document.getElementById("btn-submit-score");
+  const submitFeedbackEl = document.getElementById("submit-feedback");
+  const btnShareLinkedin = document.getElementById("btn-share-linkedin");
+  const btnShareX = document.getElementById("btn-share-x");
+  const btnShareCopy = document.getElementById("btn-share-copy");
+  const btnShareCard = document.getElementById("btn-share-card");
+  const lbBodyEl = document.getElementById("lb-body");
+  const lbCountdownEl = document.getElementById("lb-countdown");
+  const lbContestBannerEl = document.getElementById("lb-contest-banner");
+  const lbTabs = document.querySelectorAll(".lb-tab");
 
   const audio = new window.RetroAudio();
 
@@ -89,6 +108,14 @@
   let xp = 0;
   let level = 1;
   let stompedCount = 0;
+  let worldsCleared = 0;
+  let bossDefeatedInRun = false;
+  let lastSubmittedId = null;
+  let lastRunStats = null;
+  let lbScope = "weekly";
+  let lbEndsAt = null;
+  let lbReturnScreen = null;
+  let phaseBeforeLb = "title";
   let unlockedAchievements = new Set();
   let toastQueue = [];
   let toastActiveTimer = 0;
@@ -129,10 +156,161 @@
   }
 
   function showScreen(target) {
-    [screenTitle, screenPause, screenGameOver, screenVictory].forEach((el) => {
+    [screenTitle, screenPause, screenGameOver, screenVictory, screenLeaderboard].forEach((el) => {
       el.classList.toggle("active", el === target);
     });
   }
+
+  function currentScore() {
+    return window.TealSocial.computeScore({
+      roles,
+      stomped: stompedCount,
+      worldsCleared,
+      bossDefeated: bossDefeatedInRun,
+      timeSec: elapsedRun,
+      mode,
+    });
+  }
+
+  function buildRunStats() {
+    const savedName = (inputPlayerName && inputPlayerName.value.trim()) || localStorage.getItem("teal_arcade_name") || "Teal Player";
+    return {
+      name: savedName,
+      score: currentScore(),
+      roles,
+      level,
+      stomped: stompedCount,
+      worldsCleared,
+      bossDefeated: bossDefeatedInRun,
+      worldCode: world.code,
+      mode,
+      timeSec: Number(elapsedRun.toFixed(1)),
+      weeklyRank: lastRunStats ? lastRunStats.weeklyRank : null,
+    };
+  }
+
+  function prepareScoreSubmitModal(isGameOverSummary = false) {
+    lastRunStats = buildRunStats();
+    lastRunStats.weeklyRank = null;
+    if (inputPlayerName && !inputPlayerName.value) {
+      inputPlayerName.value = localStorage.getItem("teal_arcade_name") || "";
+    }
+    if (inputPlayerEmail && !inputPlayerEmail.value) {
+      inputPlayerEmail.value = localStorage.getItem("teal_arcade_email") || "";
+    }
+    btnSubmitScore.disabled = false;
+    btnSubmitScore.textContent = "SUBMIT";
+    submitFeedbackEl.textContent = "";
+    submitFeedbackEl.classList.remove("err");
+
+    if (isGameOverSummary) {
+      victoryKickerEl.textContent = `🎮 RUN SUMMARY · ${world.code}`;
+      victoryTitleEl.textContent = `${lastRunStats.score.toLocaleString()} PTS`;
+      victoryTextEl.textContent = "Submit your run to the weekly leaderboard or share your score card!";
+      victoryStatsEl.innerHTML = `
+        <div class="stat-box"><div class="stat-label">SCORE</div><div class="stat-val">${lastRunStats.score.toLocaleString()}</div></div>
+        <div class="stat-box"><div class="stat-label">ROLES</div><div class="stat-val">X${String(roles).padStart(2, "0")}</div></div>
+        <div class="stat-box"><div class="stat-label">STAGE</div><div class="stat-val">${world.code}</div></div>
+        <div class="stat-box"><div class="stat-label">TIME</div><div class="stat-val">${elapsedRun.toFixed(1)}s</div></div>
+      `;
+      btnNextWorld.textContent = "↺ RETRY CHECKPOINT";
+      btnNextWorld.dataset.action = "retry";
+      showScreen(screenVictory);
+    }
+  }
+
+  async function renderLeaderboard(scope = lbScope) {
+    lbScope = scope;
+    lbTabs.forEach((t) => t.classList.toggle("active", t.dataset.scope === scope));
+    lbBodyEl.innerHTML = '<div class="lb-loading">Loading live global scores...</div>';
+
+    try {
+      const apiScope = scope === "alltime" ? "alltime" : "weekly";
+      const data = await window.TealSocial.fetchLeaderboard(apiScope);
+      lbEndsAt = data.round.endsAt;
+      lbContestBannerEl.innerHTML =
+        `Round #${data.round.roundNumber} · #1 wins <strong>${data.round.prize}</strong> · Ends in <span id="lb-countdown">${window.TealSocial.formatCountdown(lbEndsAt)}</span>`;
+
+      if (scope === "winners") {
+        if (!data.pastWinners || data.pastWinners.length === 0) {
+          lbBodyEl.innerHTML = '<div class="lb-empty">Week #1 is live right now! Finish #1 with your email to claim the first Teal Pro credits crown.</div>';
+          return;
+        }
+        const rows = data.pastWinners.map((w) => `
+          <tr class="top1">
+            <td>Round #${w.roundNumber}</td>
+            <td>👑 ${w.winner ? w.winner.name : "TBD"}</td>
+            <td>${w.winner ? w.winner.score.toLocaleString() : "—"}</td>
+            <td>${w.prize}</td>
+          </tr>`).join("");
+        lbBodyEl.innerHTML = `<table class="lb-table"><thead><tr><th>Round</th><th>Champion</th><th>Score</th><th>Prize</th></tr></thead><tbody>${rows}</tbody></table>`;
+        return;
+      }
+
+      if (!data.entries || data.entries.length === 0) {
+        lbBodyEl.innerHTML = '<div class="lb-empty">No scores posted yet this week — be the first to claim #1 and enter for Teal Pro credits!</div>';
+        return;
+      }
+
+      const rows = data.entries.map((e, i) => {
+        const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`;
+        const cls = `${i === 0 ? "top1" : ""} ${e.id === lastSubmittedId ? "me" : ""}`;
+        const gift = e.enteredGiveaway ? ' <span title="Entered for Teal Pro giveaway">🎁</span>' : "";
+        return `
+          <tr class="${cls}">
+            <td>${medal}</td>
+            <td>${e.name}${gift}</td>
+            <td><strong>${e.score.toLocaleString()}</strong></td>
+            <td>${e.worldCode} · ${e.mode.toUpperCase()}</td>
+            <td>X${String(e.roles).padStart(2, "0")}</td>
+            <td>${Number(e.timeSec).toFixed(1)}s</td>
+          </tr>`;
+      }).join("");
+      lbBodyEl.innerHTML = `
+        <table class="lb-table">
+          <thead><tr><th>Rank</th><th>Player</th><th>Score</th><th>Stage</th><th>Roles</th><th>Time</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    } catch (err) {
+      lbBodyEl.innerHTML = `<div class="lb-empty">Could not reach leaderboard server (${err.message}).</div>`;
+    }
+  }
+
+  function openLeaderboard() {
+    phaseBeforeLb = phase;
+    if (screenTitle.classList.contains("active")) lbReturnScreen = screenTitle;
+    else if (screenVictory.classList.contains("active")) lbReturnScreen = screenVictory;
+    else if (screenGameOver.classList.contains("active")) lbReturnScreen = screenGameOver;
+    else if (screenPause.classList.contains("active")) lbReturnScreen = screenPause;
+    else lbReturnScreen = null;
+
+    if (phase === "playing") {
+      phase = "paused";
+      audio.stopBgm();
+    }
+    showScreen(screenLeaderboard);
+    renderLeaderboard("weekly");
+  }
+
+  function closeLeaderboard() {
+    if (lbReturnScreen) {
+      showScreen(lbReturnScreen);
+    } else {
+      showScreen(null);
+      if (phaseBeforeLb === "playing") {
+        phase = "playing";
+        audio.startBgm();
+      }
+    }
+  }
+
+  // Keep weekly countdown ticking live every second
+  setInterval(() => {
+    if (lbEndsAt && screenLeaderboard.classList.contains("active")) {
+      const el = document.getElementById("lb-countdown");
+      if (el) el.textContent = window.TealSocial.formatCountdown(lbEndsAt);
+    }
+  }, 1000);
 
   function updateWorldSelectorUI(idx) {
     currentWorldIndex = idx;
@@ -222,6 +400,8 @@
       xp = 0;
       level = 1;
       stompedCount = 0;
+      worldsCleared = 0;
+      bossDefeatedInRun = false;
       elapsedRun = 0;
       unlockedAchievements.clear();
     }
@@ -499,6 +679,7 @@
 
           if (boss.hp <= 0) {
             boss.defeated = true;
+            bossDefeatedInRun = true;
             bossProjectiles = [];
             stompedCount += 1;
             roles += 10;
@@ -924,34 +1105,31 @@
 
     if (player.y >= targetPlayerY && fp.flagY >= targetFlagY) {
       phase = "victory";
+      worldsCleared += 1;
       audio.victory();
       const secs = elapsedRun.toFixed(1);
+      const scoreNow = currentScore();
       const hasNext = currentWorldIndex < window.LevelBuilder.WORLDS.length - 1;
       const nextMeta = hasNext ? window.LevelBuilder.WORLDS[currentWorldIndex + 1] : null;
 
       victoryKickerEl.textContent = hasNext
-        ? `🏆 ${world.code} CLEAR · ${world.title}`
-        : "🏆 ALL 4 WORLDS CLEARED!";
+        ? `🏆 ${world.code} CLEAR · ${scoreNow.toLocaleString()} PTS`
+        : `🏆 ALL 4 WORLDS CLEARED · ${scoreNow.toLocaleString()} PTS!`;
       victoryTitleEl.textContent = hasNext ? "STAGE COMPLETE!" : "OFFER SIGNED!";
       victoryTextEl.textContent = hasNext
-        ? `Up next: ${nextMeta.code} — ${nextMeta.title} (${nextMeta.desc})`
-        : "You crushed THE LOWBALL OFFER and beat Job Hunting on Easy Mode!";
+        ? `Continue to ${nextMeta.code} (${nextMeta.title}) to stack an even bigger score — or submit now!`
+        : "You crushed THE LOWBALL OFFER! Submit your score & share your 16-bit card!";
 
       victoryStatsEl.innerHTML = `
-        <div class="stat-box"><div class="stat-label">LEVEL</div><div class="stat-val">LVL ${level}</div></div>
+        <div class="stat-box"><div class="stat-label">SCORE</div><div class="stat-val">${scoreNow.toLocaleString()}</div></div>
         <div class="stat-box"><div class="stat-label">ROLES</div><div class="stat-val">X${String(roles).padStart(2, "0")}</div></div>
         <div class="stat-box"><div class="stat-label">STOMPED</div><div class="stat-val">${stompedCount}</div></div>
         <div class="stat-box"><div class="stat-label">TIME</div><div class="stat-val">${secs}s</div></div>
       `;
 
-      if (hasNext) {
-        btnNextWorld.textContent = `▶ NEXT: ${nextMeta.shortName}`;
-        btnNextWorld.style.display = "inline-block";
-      } else {
-        btnNextWorld.textContent = "▶ NEW CAMPAIGN (1-1)";
-        btnNextWorld.style.display = "inline-block";
-      }
-
+      btnNextWorld.dataset.action = hasNext ? "next" : "new";
+      btnNextWorld.textContent = hasNext ? `▶ NEXT: ${nextMeta.shortName}` : "▶ NEW CAMPAIGN (1-1)";
+      prepareScoreSubmitModal(false);
       showScreen(screenVictory);
     }
   }
@@ -1174,8 +1352,11 @@
     requestAnimationFrame(loop);
   }
 
-  // Keyboard controls
+  // Keyboard controls (ignore when typing in name/email form inputs!)
   window.addEventListener("keydown", (e) => {
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+
     const code = e.code;
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(code)) {
       e.preventDefault();
@@ -1183,7 +1364,7 @@
 
     if (code === "KeyM") {
       const on = audio.toggle();
-      btnSound.textContent = on ? "SFX: ON" : "SFX: OFF";
+      btnSound.textContent = on ? "🔊" : "🔇";
       return;
     }
 
@@ -1255,7 +1436,7 @@
   btnStart.addEventListener("click", () => startWorld(currentWorldIndex, false));
   btnSound.addEventListener("click", () => {
     const on = audio.toggle();
-    btnSound.textContent = on ? "SFX: ON" : "SFX: OFF";
+    btnSound.textContent = on ? "🔊" : "🔇";
   });
   btnPause.addEventListener("click", () => {
     if (phase === "playing") {
@@ -1281,48 +1462,170 @@
     showScreen(screenTitle);
   });
   btnRetryCheckpoint.addEventListener("click", () => respawnAtCheckpoint());
+  btnGameOverSubmit.addEventListener("click", () => prepareScoreSubmitModal(true));
   btnRetryFull.addEventListener("click", () => startWorld(currentWorldIndex, false));
-  btnGameOverWorlds.addEventListener("click", () => {
-    phase = "title";
-    audio.stopBgm();
-    updateWorldSelectorUI(currentWorldIndex);
-    showScreen(screenTitle);
+
+  btnLeaderboard.addEventListener("click", () => openLeaderboard());
+  btnTitleLeaderboard.addEventListener("click", () => openLeaderboard());
+  btnVictoryLeaderboard.addEventListener("click", () => openLeaderboard());
+  btnCloseLeaderboard.addEventListener("click", () => closeLeaderboard());
+  lbTabs.forEach((tab) => {
+    tab.addEventListener("click", () => renderLeaderboard(tab.dataset.scope));
   });
 
   btnNextWorld.addEventListener("click", () => {
+    const act = btnNextWorld.dataset.action;
+    if (act === "retry") {
+      respawnAtCheckpoint();
+      return;
+    }
     const hasNext = currentWorldIndex < window.LevelBuilder.WORLDS.length - 1;
     startWorld(hasNext ? currentWorldIndex + 1 : 0, hasNext);
   });
   btnPlayAgain.addEventListener("click", () => startWorld(currentWorldIndex, false));
-  btnSwitchMode.addEventListener("click", () => {
-    phase = "title";
-    audio.stopBgm();
-    updateWorldSelectorUI(currentWorldIndex);
-    showScreen(screenTitle);
+
+  // Score Submit Form (Global Leaderboard + Optional Weekly Teal Pro Giveaway Email)
+  scoreSubmitForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = inputPlayerName.value.trim();
+    const email = inputPlayerEmail.value.trim();
+    if (name.length < 2) {
+      submitFeedbackEl.textContent = "Please enter a name (2–18 characters).";
+      submitFeedbackEl.classList.add("err");
+      return;
+    }
+
+    localStorage.setItem("teal_arcade_name", name);
+    if (email) localStorage.setItem("teal_arcade_email", email);
+
+    btnSubmitScore.disabled = true;
+    btnSubmitScore.textContent = "SAVING...";
+    submitFeedbackEl.textContent = "";
+    submitFeedbackEl.classList.remove("err");
+
+    try {
+      const payload = {
+        ...buildRunStats(),
+        name,
+        email,
+      };
+      const result = await window.TealSocial.submitScore(payload);
+      lastSubmittedId = result.entry.id;
+      lastRunStats = {
+        ...payload,
+        score: result.entry.score,
+        weeklyRank: result.weeklyRank,
+      };
+      btnSubmitScore.textContent = "SAVED ✓";
+      const giveawayNote = email
+        ? " · 🎁 Entered to win Teal Pro credits!"
+        : " · (Add email next time for Teal Pro giveaway!)";
+      submitFeedbackEl.textContent = `🏆 Ranked #${result.weeklyRank} of ${result.totalWeekly} this week (${result.entry.score.toLocaleString()} pts)${giveawayNote}`;
+      queueAchievement(result.weeklyRank === 1 ? "NEW #1 HIGH SCORE!" : "ON THE LEADERBOARD!");
+    } catch (err) {
+      btnSubmitScore.disabled = false;
+      btnSubmitScore.textContent = "SUBMIT";
+      submitFeedbackEl.textContent = err.message || "Could not submit score.";
+      submitFeedbackEl.classList.add("err");
+    }
   });
 
-  // Touch Controls
-  document.querySelectorAll(".touch-btn").forEach((btn) => {
+  // Viral Social Share Buttons
+  btnShareLinkedin.addEventListener("click", () => {
+    window.TealSocial.shareOnLinkedIn(lastRunStats || buildRunStats());
+    submitFeedbackEl.textContent = "Opening LinkedIn (score text also copied to clipboard)!";
+    submitFeedbackEl.classList.remove("err");
+  });
+  btnShareX.addEventListener("click", () => {
+    window.TealSocial.shareOnX(lastRunStats || buildRunStats());
+  });
+  btnShareCopy.addEventListener("click", async () => {
+    await window.TealSocial.copyShareText(lastRunStats || buildRunStats());
+    btnShareCopy.textContent = "✓ COPIED!";
+    setTimeout(() => { btnShareCopy.textContent = "📋 COPY SCORE"; }, 1800);
+  });
+  btnShareCard.addEventListener("click", () => {
+    window.TealSocial.downloadScoreCard(lastRunStats || buildRunStats());
+    btnShareCard.textContent = "✓ SAVED PNG!";
+    setTimeout(() => { btnShareCard.textContent = "⬇ SCORE CARD PNG"; }, 1800);
+  });
+
+  // Multi-Touch Mobile Controls (supports simultaneous Run + Jump + smooth D-pad thumb sliding!)
+  const activeTouches = new Map(); // pointerId -> "left" | "right" | "jump"
+  const touchButtons = Array.from(document.querySelectorAll(".touch-btn"));
+
+  function syncTouchInputs() {
+    let left = false;
+    let right = false;
+    let jump = false;
+    for (const act of activeTouches.values()) {
+      if (act === "left") left = true;
+      if (act === "right") right = true;
+      if (act === "jump") jump = true;
+    }
+    keys.left = left;
+    keys.right = right;
+    keys.jumpHeld = jump;
+
+    touchButtons.forEach((b) => {
+      const k = b.dataset.key;
+      const isPressed = (k === "left" && left) || (k === "right" && right) || (k === "jump" && jump);
+      b.classList.toggle("pressed", isPressed);
+    });
+  }
+
+  function dpadActionAtPoint(clientX, clientY) {
+    const el = document.elementFromPoint(clientX, clientY);
+    if (!el) return null;
+    const btn = el.closest(".touch-btn");
+    if (btn && (btn.dataset.key === "left" || btn.dataset.key === "right")) {
+      return btn.dataset.key;
+    }
+    return null;
+  }
+
+  touchButtons.forEach((btn) => {
     const action = btn.dataset.key;
-    const press = (ev) => {
+    btn.addEventListener("pointerdown", (ev) => {
       ev.preventDefault();
-      if (action === "left") keys.left = true;
-      if (action === "right") keys.right = true;
+      if (btn.setPointerCapture) {
+        try { btn.setPointerCapture(ev.pointerId); } catch {}
+      }
       if (action === "jump") {
         jumpBuffer = JUMP_BUFFER_TIME;
-        keys.jumpHeld = true;
+        if (navigator.vibrate) navigator.vibrate(10);
       }
-    };
+      activeTouches.set(ev.pointerId, action);
+      syncTouchInputs();
+    });
+
+    btn.addEventListener("pointermove", (ev) => {
+      if (!activeTouches.has(ev.pointerId)) return;
+      const prev = activeTouches.get(ev.pointerId);
+      if (prev === "left" || prev === "right") {
+        const hit = dpadActionAtPoint(ev.clientX, ev.clientY);
+        if (hit && hit !== prev) {
+          activeTouches.set(ev.pointerId, hit);
+          syncTouchInputs();
+        }
+      }
+    });
+
     const release = (ev) => {
-      ev.preventDefault();
-      if (action === "left") keys.left = false;
-      if (action === "right") keys.right = false;
-      if (action === "jump") keys.jumpHeld = false;
+      if (!activeTouches.has(ev.pointerId)) return;
+      activeTouches.delete(ev.pointerId);
+      syncTouchInputs();
     };
-    btn.addEventListener("pointerdown", press);
     btn.addEventListener("pointerup", release);
-    btn.addEventListener("pointerleave", release);
     btn.addEventListener("pointercancel", release);
+  });
+
+  window.addEventListener("blur", () => {
+    keys.left = false;
+    keys.right = false;
+    keys.jumpHeld = false;
+    activeTouches.clear();
+    syncTouchInputs();
   });
 
   updateWorldSelectorUI(0);

@@ -1,0 +1,12 @@
+{
+  "name": "teal-job-hunt-game",
+  "version": "2.0.0",
+  "description": "Teal: Job Hunting on Easy Mode — 16-Bit Mario-Style Platformer with Global Leaderboard & Weekly Teal Pro Giveaway",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
