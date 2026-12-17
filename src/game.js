@@ -1,11 +1,11 @@
-// Teal: Job Hunting on Easy Mode — Main 16-Bit Platformer Engine
+// Teal: Job Hunting on Easy Mode — 4-World 16-Bit Platformer + Boss Engine
 (() => {
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
   const W = canvas.width;   // 960
   const H = canvas.height;  // 540
 
-  // UI DOM elements
+  // DOM elements
   const screenTitle = document.getElementById("screen-title");
   const screenPause = document.getElementById("screen-pause");
   const screenGameOver = document.getElementById("screen-gameover");
@@ -13,7 +13,13 @@
   const toastEl = document.getElementById("achievement-toast");
   const toastTitleEl = document.getElementById("achievement-title");
   const gameoverStatsEl = document.getElementById("gameover-stats");
+  const victoryKickerEl = document.getElementById("victory-kicker");
+  const victoryTitleEl = document.getElementById("victory-title");
+  const victoryTextEl = document.getElementById("victory-text");
   const victoryStatsEl = document.getElementById("victory-stats");
+  const worldDescEl = document.getElementById("world-desc");
+
+  const btnWorlds = document.getElementById("btn-worlds");
   const btnSound = document.getElementById("btn-sound");
   const btnPause = document.getElementById("btn-pause");
   const btnRestart = document.getElementById("btn-restart");
@@ -22,9 +28,12 @@
   const btnPauseTitle = document.getElementById("btn-pause-title");
   const btnRetryCheckpoint = document.getElementById("btn-retry-checkpoint");
   const btnRetryFull = document.getElementById("btn-retry-full");
+  const btnGameOverWorlds = document.getElementById("btn-gameover-worlds");
+  const btnNextWorld = document.getElementById("btn-next-world");
   const btnPlayAgain = document.getElementById("btn-play-again");
   const btnSwitchMode = document.getElementById("btn-switch-mode");
   const modeButtons = document.querySelectorAll(".mode-option");
+  const worldChips = document.querySelectorAll(".world-chip");
 
   const audio = new window.RetroAudio();
 
@@ -43,7 +52,7 @@
     };
   });
 
-  // Physics constants (tight Mario feel)
+  // Physics constants
   const GRAVITY = 1360;
   const MOVE_ACCEL = 2200;
   const MOVE_DECEL = 2000;
@@ -57,10 +66,11 @@
   const keys = { left: false, right: false, jumpHeld: false };
   let jumpBuffer = 0;
 
-  // Game state
-  let mode = "easy"; // "easy" | "hard"
+  // Campaign & level state
+  let mode = "easy";
+  let currentWorldIndex = 0;
   let phase = "title"; // "title" | "playing" | "paused" | "flagslide" | "victory" | "gameover"
-  let world = window.LevelBuilder.buildWorld1(mode);
+  let world = window.LevelBuilder.buildWorld(0, mode);
   let time = 0;
   let elapsedRun = 0;
   let camX = 0;
@@ -70,10 +80,10 @@
   let player = createPlayer(80, 360);
   let checkpoint = { x: 80, y: 360 };
   let powerups = [];
+  let bossProjectiles = [];
   let particles = [];
   let jumpTrail = [];
   let popups = [];
-  let fireworks = [];
 
   let roles = 0;
   let xp = 0;
@@ -82,6 +92,15 @@
   let unlockedAchievements = new Set();
   let toastQueue = [];
   let toastActiveTimer = 0;
+
+  const BOSS_HIT_LINES = [
+    "COUNTER-OFFER! -1 HP",
+    "MARKET DATA! -1 HP",
+    "EQUITY BUMP! -1 HP",
+    "SIGN-ON BONUS! -1 HP",
+    "MAX COMP KO!!",
+  ];
+  const BOSS_PROJ_LABELS = ["EXPOSURE", "PIZZA PARTY", "UNPAID OT", "LOW BAND"];
 
   function createPlayer(x, y) {
     const maxHearts = mode === "easy" ? 3 : 2;
@@ -105,6 +124,7 @@
       scaleY: 1,
       trailCooldown: 0,
       ridingPlatform: null,
+      ridingConveyor: null,
     };
   }
 
@@ -112,6 +132,20 @@
     [screenTitle, screenPause, screenGameOver, screenVictory].forEach((el) => {
       el.classList.toggle("active", el === target);
     });
+  }
+
+  function updateWorldSelectorUI(idx) {
+    currentWorldIndex = idx;
+    worldChips.forEach((chip) => {
+      chip.classList.toggle("selected", Number(chip.dataset.world) === idx);
+    });
+    const meta = window.LevelBuilder.WORLDS[idx];
+    if (meta && worldDescEl) {
+      worldDescEl.textContent = `${meta.code}: ${meta.desc}`;
+    }
+    if (phase === "title") {
+      world = window.LevelBuilder.buildWorld(idx, mode);
+    }
   }
 
   function queueAchievement(title) {
@@ -158,42 +192,49 @@
 
   function addXp(amount) {
     xp += amount;
-    // Level 1..7 progression matching LVL 7 in the banner!
     const newLevel = Math.min(7, 1 + Math.floor(xp / 180));
     if (newLevel > level) {
       level = newLevel;
       addPopup(player.x + player.w / 2, player.y - 18, `LEVEL UP! LVL ${level}`, "#6ce8c6");
       spawnParticles(player.x + player.w / 2, player.y + player.h / 2, "#6ce8c6", 14, 170);
-      if (level === 7) {
-        queueAchievement("MAX LEVEL · LVL 7");
-      }
+      if (level === 7) queueAchievement("MAX LEVEL · LVL 7");
     }
   }
 
-  function startNewRun(selectedMode = mode) {
-    mode = selectedMode;
-    world = window.LevelBuilder.buildWorld1(mode);
+  function startWorld(worldIdx = currentWorldIndex, keepCampaignStats = false) {
+    currentWorldIndex = worldIdx;
+    world = window.LevelBuilder.buildWorld(worldIdx, mode);
     checkpoint = { x: 80, y: 360 };
+
+    const carriedShield = keepCampaignStats ? player.hasShield : false;
     player = createPlayer(checkpoint.x, checkpoint.y);
+    player.hasShield = carriedShield;
+
     powerups = [];
+    bossProjectiles = [];
     particles = [];
     jumpTrail = [];
     popups = [];
-    fireworks = [];
-    roles = 0;
-    xp = 0;
-    level = 1;
-    stompedCount = 0;
-    elapsedRun = 0;
     camX = 0;
-    unlockedAchievements.clear();
+
+    if (!keepCampaignStats) {
+      roles = 0;
+      xp = 0;
+      level = 1;
+      stompedCount = 0;
+      elapsedRun = 0;
+      unlockedAchievements.clear();
+    }
+
     toastQueue = [];
     toastActiveTimer = 0;
     toastEl.classList.remove("visible");
 
     phase = "playing";
     showScreen(null);
+    audio.worldIndex = worldIdx;
     audio.starMode = false;
+    audio.bossMode = false;
     audio.ensureContext();
     audio.startBgm();
   }
@@ -207,6 +248,25 @@
     player.invulnTimer = 1.6;
     player.starTimer = 0;
     player.jumpsLeft = mode === "easy" ? 2 : 1;
+    bossProjectiles = [];
+
+    // Reset boss cleanly if respawning in World 1-4 before beating it
+    if (world.boss && !world.boss.defeated) {
+      world.boss.active = false;
+      world.boss.hp = world.boss.maxHp;
+      world.boss.x = 2940;
+      world.boss.y = 353;
+      world.boss.state = "patrol";
+      world.boss.stateTimer = 1.4;
+      audio.bossMode = false;
+    }
+
+    // Restore any crumbled waitlist platforms
+    for (const c of world.crumbles) {
+      c.state = "solid";
+      c.timer = 0;
+    }
+
     audio.starMode = false;
     phase = "playing";
     showScreen(null);
@@ -238,7 +298,7 @@
     if (player.hearts <= 0) {
       phase = "gameover";
       audio.gameover();
-      gameoverStatsEl.textContent = `Reached LVL ${level} · ${roles} Roles collected · ${stompedCount} Rejections stomped.`;
+      gameoverStatsEl.textContent = `${world.code} · Reached LVL ${level} · ${roles} Roles · ${stompedCount} Obstacles stomped.`;
       showScreen(screenGameOver);
       return;
     }
@@ -249,6 +309,10 @@
       player.vx = 0;
       player.vy = 0;
       player.invulnTimer = 1.8;
+      for (const c of world.crumbles) {
+        c.state = "solid";
+        c.timer = 0;
+      }
       addPopup(player.x + player.w / 2, player.y - 12, "BACK AT CHECKPOINT!", "#ffd23f");
     } else {
       player.invulnTimer = 1.6;
@@ -270,8 +334,21 @@
     for (const mp of world.movingPlatforms) {
       solids.push({ x: mp.x, y: mp.y, w: mp.w, h: mp.h, ref: mp, kind: "moving" });
     }
+    for (const c of world.crumbles) {
+      if (c.state !== "gone") {
+        solids.push({ x: c.x, y: c.y, w: c.w, h: c.h, ref: c, kind: "crumble" });
+      }
+    }
+    for (const cv of world.conveyors) {
+      solids.push({ x: cv.x, y: cv.y, w: cv.w, h: cv.h, ref: cv, kind: "conveyor" });
+    }
     for (const b of world.blocks) {
       solids.push({ x: b.x, y: b.y, w: b.size, h: b.size, ref: b, kind: "block" });
+    }
+    // Boss arena energy wall while boss is alive
+    if (world.boss && world.boss.active && !world.boss.defeated) {
+      solids.push({ x: world.boss.arenaRight, y: 0, w: 20, h: H, kind: "wall" });
+      solids.push({ x: world.boss.arenaLeft - 20, y: 0, w: 20, h: H, kind: "wall" });
     }
     return solids;
   }
@@ -305,26 +382,206 @@
     }
   }
 
-  function updatePlaying(dt) {
-    elapsedRun += dt;
+  function updateBoss(dt) {
+    const boss = world.boss;
+    if (!boss || boss.defeated) return;
 
-    // 1. Update moving platforms & carry player if standing on one
-    for (const mp of world.movingPlatforms) {
-      const prevX = mp.x;
-      mp.x += mp.vx * dt;
-      if (mp.x < mp.minX) {
-        mp.x = mp.minX;
-        mp.vx = Math.abs(mp.vx);
-      } else if (mp.x > mp.maxX) {
-        mp.x = mp.maxX;
-        mp.vx = -Math.abs(mp.vx);
+    if (!boss.active) {
+      if (player.x >= boss.triggerX) {
+        boss.active = true;
+        audio.bossMode = true;
+        checkpoint = { x: 2350, y: 365 };
+        addPopup(boss.x + boss.w / 2, boss.y - 24, "LOWBALL OFFER APPEARED!", "#ff5a5f");
+        shakeTimer = 0.35;
+        shakeMag = 7;
       }
-      if (player.ridingPlatform === mp) {
-        player.x += mp.x - prevX;
+      return;
+    }
+
+    if (boss.hurtTimer > 0) boss.hurtTimer = Math.max(0, boss.hurtTimer - dt);
+    boss.facing = player.x < boss.x + boss.w / 2 ? -1 : 1;
+
+    // Boss AI state machine (Patrol -> Telegraph Windup -> Heavy Leap)
+    boss.stateTimer -= dt;
+    if (boss.state === "patrol") {
+      boss.x += boss.vx * dt;
+      if (boss.x < boss.minX) {
+        boss.x = boss.minX;
+        boss.vx = Math.abs(boss.vx);
+      } else if (boss.x > boss.maxX) {
+        boss.x = boss.maxX;
+        boss.vx = -Math.abs(boss.vx);
+      }
+      if (boss.stateTimer <= 0) {
+        boss.state = "windup";
+        boss.stateTimer = 0.48;
+      }
+    } else if (boss.state === "windup") {
+      if (boss.stateTimer <= 0) {
+        boss.state = "jump";
+        boss.onGround = false;
+        boss.vy = -560;
+        // Leap generally toward the player
+        const dir = player.x + player.w / 2 < boss.x + boss.w / 2 ? -1 : 1;
+        boss.vx = dir * (mode === "hard" ? 210 : 170);
+      }
+    } else if (boss.state === "jump") {
+      boss.vy = Math.min(820, boss.vy + GRAVITY * dt);
+      boss.x += boss.vx * dt;
+      boss.y += boss.vy * dt;
+      boss.x = Math.max(boss.minX, Math.min(boss.maxX, boss.x));
+      if (boss.y >= 353) {
+        boss.y = 353;
+        boss.vy = 0;
+        boss.onGround = true;
+        boss.state = "patrol";
+        boss.stateTimer = mode === "hard" ? 1.25 : 1.65;
+        boss.vx = boss.facing * (mode === "hard" ? 135 : 105);
+        shakeTimer = 0.16;
+        shakeMag = 5;
+        spawnParticles(boss.x + boss.w / 2, 425, "#ffd23f", 10, 120);
       }
     }
 
-    // 2. Horizontal acceleration & friction
+    // Toss Lowball arc projectiles ("EXPOSURE", "PIZZA PARTY", etc.)
+    boss.throwTimer -= dt;
+    if (boss.throwTimer <= 0) {
+      boss.throwTimer = mode === "hard" ? 1.75 : 2.35;
+      const dir = player.x + player.w / 2 < boss.x + boss.w / 2 ? -1 : 1;
+      const label = BOSS_PROJ_LABELS[Math.floor(Math.random() * BOSS_PROJ_LABELS.length)];
+      bossProjectiles.push({
+        x: boss.x + boss.w / 2 - 10,
+        y: boss.y + 18,
+        w: 20,
+        h: 20,
+        vx: dir * (165 + Math.random() * 90),
+        vy: -360 - Math.random() * 80,
+        label,
+      });
+    }
+
+    // Update projectiles
+    for (let i = bossProjectiles.length - 1; i >= 0; i--) {
+      const p = bossProjectiles[i];
+      p.vy += GRAVITY * 0.62 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (rectsOverlap(player, p)) {
+        bossProjectiles.splice(i, 1);
+        hurtPlayer(false);
+        continue;
+      }
+      if (p.y > 425 || p.x < boss.arenaLeft - 40 || p.x > boss.arenaRight + 40) {
+        spawnParticles(p.x + 10, Math.min(p.y, 420), "#ff5a5f", 5, 80);
+        bossProjectiles.splice(i, 1);
+      }
+    }
+
+    // Boss <-> Player collision (Head stomp deals 1 HP!)
+    const bossBox = { x: boss.x + 6, y: boss.y + 2, w: boss.w - 12, h: boss.h - 4 };
+    if (rectsOverlap(player, bossBox)) {
+      const playerBottom = player.y + player.h;
+      const stompZoneY = boss.y + 28;
+      if (player.vy > 0 && playerBottom - player.vy * dt <= stompZoneY + 14) {
+        if (boss.hurtTimer <= 0) {
+          boss.hp -= 1;
+          boss.hurtTimer = 0.75;
+          player.vy = -510;
+          player.jumpsLeft = mode === "easy" ? 1 : 0;
+          player.scaleX = 1.2;
+          player.scaleY = 0.82;
+          shakeTimer = 0.24;
+          shakeMag = 8;
+
+          const hitIdx = Math.min(BOSS_HIT_LINES.length - 1, boss.maxHp - boss.hp - 1);
+          addPopup(boss.x + boss.w / 2, boss.y - 16, BOSS_HIT_LINES[hitIdx], "#6ce8c6");
+          spawnParticles(boss.x + boss.w / 2, boss.y + 10, "#ffd23f", 18, 210);
+
+          if (boss.hp <= 0) {
+            boss.defeated = true;
+            bossProjectiles = [];
+            stompedCount += 1;
+            roles += 10;
+            addXp(300);
+            audio.bossMode = false;
+            audio.bossDefeat();
+            queueAchievement("MAX COMP SECURED!");
+            addPopup(boss.x + boss.w / 2, boss.y - 26, "LOWBALL DEFEATED! +10 ROLES", "#ffd23f");
+            spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, "#ffd23f", 34, 260);
+            spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, "#6ce8c6", 24, 220);
+          } else {
+            audio.bossHit();
+          }
+        } else {
+          // Bounce safely during boss i-frames
+          player.vy = -440;
+        }
+      } else if (boss.hurtTimer <= 0) {
+        hurtPlayer(false);
+      }
+    }
+  }
+
+  function updatePlaying(dt) {
+    elapsedRun += dt;
+
+    // 1. Update moving platforms (horizontal & vertical elevators!)
+    for (const mp of world.movingPlatforms) {
+      const prevX = mp.x;
+      const prevY = mp.y;
+      if (mp.vx) {
+        mp.x += mp.vx * dt;
+        if (mp.x < mp.minX) {
+          mp.x = mp.minX;
+          mp.vx = Math.abs(mp.vx);
+        } else if (mp.x > mp.maxX) {
+          mp.x = mp.maxX;
+          mp.vx = -Math.abs(mp.vx);
+        }
+      }
+      if (mp.vy) {
+        mp.y += mp.vy * dt;
+        if (mp.y < mp.minY) {
+          mp.y = mp.minY;
+          mp.vy = Math.abs(mp.vy);
+        } else if (mp.y > mp.maxY) {
+          mp.y = mp.maxY;
+          mp.vy = -Math.abs(mp.vy);
+        }
+      }
+      if (player.ridingPlatform === mp) {
+        player.x += mp.x - prevX;
+        player.y += mp.y - prevY;
+      }
+    }
+
+    // 2. Update crumbling WAITLIST platforms
+    for (const c of world.crumbles) {
+      if (c.state === "shaking") {
+        c.timer -= dt;
+        if (c.timer <= 0) {
+          c.state = "gone";
+          c.timer = 2.9;
+          audio.crumble();
+          spawnParticles(c.x + c.w / 2, c.y + c.h / 2, "#ffd23f", 10, 120);
+        }
+      } else if (c.state === "gone") {
+        c.timer -= dt;
+        if (c.timer <= 0) {
+          c.state = "solid";
+          c.timer = 0;
+        }
+      }
+    }
+
+    // 3. Update rhythmic Laser Gates ("5 YRS EXP")
+    for (const lg of world.lasers) {
+      const cycle = (time + lg.phase) % lg.period;
+      lg.active = cycle < lg.onDuration;
+      lg.warning = !lg.active && cycle > lg.period - 0.48;
+    }
+
+    // 4. Horizontal acceleration & conveyor push
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     if (moveDir !== 0) {
       player.facing = moveDir;
@@ -337,7 +594,9 @@
       else player.vx -= Math.sign(player.vx) * decel;
     }
 
-    // 3. Coyote time, jump buffering & variable jump height
+    const conveyorPush = player.ridingConveyor ? player.ridingConveyor.pushSpeed : 0;
+
+    // 5. Coyote time, jump buffering & variable jump height
     if (player.onGround) {
       player.coyoteTimer = COYOTE_TIME;
       player.jumpsLeft = mode === "easy" ? 2 : 1;
@@ -358,7 +617,6 @@
         audio.jump();
         spawnParticles(player.x + player.w / 2, player.y + player.h, "#f8f7f2", 5, 75);
       } else if (player.jumpsLeft > 0) {
-        // Teal Wing Boost double jump!
         player.vy = DOUBLE_JUMP_VEL;
         player.jumpsLeft -= 1;
         player.scaleX = 0.82;
@@ -369,19 +627,16 @@
       }
     }
 
-    // Cut upward velocity early if player releases jump button (classic Mario crisp hop!)
     if (!keys.jumpHeld && player.vy < -210) {
       player.vy += GRAVITY * 1.65 * dt;
     }
 
-    // Gravity
     player.vy = Math.min(820, player.vy + GRAVITY * dt);
 
-    // 4. Collisions with solid platforms & blocks
+    // 6. Collisions with solids
     const solids = getSolids();
 
-    // Horizontal move
-    player.x += player.vx * dt;
+    player.x += (player.vx + conveyorPush) * dt;
     if (player.x < 0) {
       player.x = 0;
       player.vx = 0;
@@ -392,20 +647,20 @@
     }
     for (const s of solids) {
       if (rectsOverlap(player, s)) {
-        if (player.vx > 0) {
+        if (player.vx + conveyorPush > 0) {
           player.x = s.x - player.w;
           player.vx = 0;
-        } else if (player.vx < 0) {
+        } else if (player.vx + conveyorPush < 0) {
           player.x = s.x + s.w;
           player.vx = 0;
         }
       }
     }
 
-    // Vertical move
     const wasOnGround = player.onGround;
     player.onGround = false;
     player.ridingPlatform = null;
+    player.ridingConveyor = null;
     player.y += player.vy * dt;
 
     for (const s of solids) {
@@ -420,6 +675,11 @@
           player.vy = 0;
           player.onGround = true;
           if (s.kind === "moving") player.ridingPlatform = s.ref;
+          if (s.kind === "conveyor") player.ridingConveyor = s.ref;
+          if (s.kind === "crumble" && s.ref.state === "solid") {
+            s.ref.state = "shaking";
+            s.ref.timer = mode === "hard" ? 0.48 : 0.7;
+          }
         } else if (player.vy < 0) {
           player.y = s.y + s.h;
           player.vy = 20;
@@ -430,36 +690,37 @@
       }
     }
 
-    // Recover squash & stretch smoothly
     player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 14);
     player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 14);
 
-    // Dotted jump trajectory trail (iconic homage to the Teal banner!)
     player.trailCooldown -= dt;
     if (!player.onGround && player.trailCooldown <= 0) {
-      jumpTrail.push({
-        x: player.x + player.w / 2,
-        y: player.y + player.h / 2 + 4,
-        life: 0.55,
-      });
+      jumpTrail.push({ x: player.x + player.w / 2, y: player.y + player.h / 2 + 4, life: 0.55 });
       player.trailCooldown = 0.055;
     }
 
-    // Timers
     if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
     if (player.starTimer > 0) {
       player.starTimer = Math.max(0, player.starTimer - dt);
       if (player.starTimer === 0) audio.starMode = false;
     }
 
-    // Block bump springback
     for (const b of world.blocks) {
       if ((b.bump || 0) < 0) {
         b.bump = Math.min(0, b.bump + 75 * dt);
       }
     }
 
-    // 5. Referral Spring Pads
+    // 7. Laser Gate hazard check
+    for (const lg of world.lasers) {
+      if (!lg.active) continue;
+      const beamBox = { x: lg.x, y: lg.y + 10, w: 6, h: lg.h - 20 };
+      if (rectsOverlap(player, beamBox)) {
+        hurtPlayer(false);
+      }
+    }
+
+    // 8. Referral Spring Pads
     for (const sp of world.springs) {
       if (sp.compress > 0) sp.compress = Math.max(0, sp.compress - dt * 5);
       const spBox = { x: sp.x, y: sp.y, w: sp.w, h: sp.h };
@@ -476,7 +737,7 @@
       }
     }
 
-    // 6. Coins (Roles)
+    // 9. Coins (Roles)
     for (const c of world.coins) {
       if (c.collected) continue;
       const cBox = { x: c.x - 10, y: c.y - 10, w: 20, h: 20 };
@@ -486,13 +747,11 @@
         addXp(32);
         audio.coin();
         spawnParticles(c.x, c.y, "#ffd23f", 6, 95);
-        if (roles === 37) {
-          queueAchievement("ROLES X37 CLUB!");
-        }
+        if (roles === 37) queueAchievement("ROLES X37 CLUB!");
       }
     }
 
-    // 7. Power-ups
+    // 10. Power-ups
     for (let i = powerups.length - 1; i >= 0; i--) {
       const p = powerups[i];
       p.vy = Math.min(600, p.vy + GRAVITY * 0.75 * dt);
@@ -531,7 +790,7 @@
       }
     }
 
-    // 8. Checkpoints & Signposts
+    // 11. Checkpoints & Signposts
     for (const s of world.signposts) {
       if (!s.reached && player.x + player.w / 2 >= s.x - 10) {
         s.reached = true;
@@ -540,13 +799,11 @@
         addXp(120);
         spawnParticles(s.x, s.y - 38, "#6ce8c6", 14, 150);
         addPopup(s.x, s.y - 62, `${s.label} ✓`, "#6ce8c6");
-        if (s.achievement) {
-          queueAchievement(s.achievement);
-        }
+        if (s.achievement) queueAchievement(s.achievement);
       }
     }
 
-    // 9. Enemies (ATS Bots & GHOSTED Spirits)
+    // 12. Enemies (Bots, Ghosts, Flying Take-Homes, Hopping Scope Creep)
     for (const e of world.enemies) {
       if (!e.alive) {
         if (e.squashed > 0) e.squashed -= dt;
@@ -562,11 +819,26 @@
         e.vx = -Math.abs(e.vx);
       }
 
+      if (e.type === "takehome") {
+        e.y = e.baseY + Math.sin(time * 3.4 + e.phase) * 26;
+      } else if (e.type === "scope") {
+        e.hopTimer -= dt;
+        if (e.y >= e.groundY && e.hopTimer <= 0) {
+          e.vy = -385;
+          e.hopTimer = mode === "hard" ? 1.15 : 1.5;
+        }
+        e.vy += GRAVITY * 0.85 * dt;
+        e.y += e.vy * dt;
+        if (e.y >= e.groundY) {
+          e.y = e.groundY;
+          e.vy = 0;
+        }
+      }
+
       const hoverOffset = e.type === "ghost" ? Math.sin(time * 4.2 + e.phase) * 5 : 0;
       const eBox = { x: e.x + 3, y: e.y + hoverOffset + 3, w: e.w - 6, h: e.h - 6 };
 
       if (rectsOverlap(player, eBox)) {
-        // Warm Referral Star blasts right through enemies!
         if (player.starTimer > 0) {
           e.alive = false;
           e.squashed = 0.35;
@@ -578,7 +850,6 @@
           continue;
         }
 
-        // Classic Mario stomp check: falling downward and feet above enemy's vertical midline
         const playerBottom = player.y + player.h;
         const enemyMidY = eBox.y + eBox.h * 0.58;
         if (player.vy > 0 && playerBottom - player.vy * dt <= enemyMidY + 12) {
@@ -591,24 +862,34 @@
           player.scaleY = 0.84;
           addXp(90);
           audio.stomp();
-          const msg = e.type === "ghost" ? "FOLLOWED UP! +200" : "BYPASSED ATS! +150";
-          addPopup(e.x + e.w / 2, e.y - 12, msg, "#6ce8c6");
-          spawnParticles(e.x + e.w / 2, e.y + e.h / 2, e.type === "ghost" ? "#eefcf9" : "#ff5a5f", 12, 155);
-          if (e.type === "ghost") {
-            queueAchievement("GHOST BUSTER");
-          }
+
+          const msgMap = {
+            ghost: "FOLLOWED UP! +200",
+            bot: "BYPASSED ATS! +150",
+            takehome: "SCOPED IT DOWN! +250",
+            scope: "BOUNDARIES SET! +250",
+          };
+          addPopup(e.x + e.w / 2, e.y - 12, msgMap[e.type] || "STOMPED! +150", "#6ce8c6");
+          spawnParticles(e.x + e.w / 2, e.y + e.h / 2, e.type === "scope" ? "#b370ff" : "#ffd23f", 12, 155);
+
+          if (e.type === "ghost") queueAchievement("GHOST BUSTER");
+          if (e.type === "takehome") queueAchievement("TAKE-HOME SLAYER");
+          if (e.type === "scope") queueAchievement("BOUNDARIES SET");
         } else {
           hurtPlayer(false);
         }
       }
     }
 
-    // 10. Pit fall check
-    if (player.y > H + 50) {
+    // 13. Boss fight update (World 1-4)
+    updateBoss(dt);
+
+    // 14. Pit / Lava fall check
+    if (player.y > H + 46) {
       hurtPlayer(true);
     }
 
-    // 11. Victory Flagpole trigger!
+    // 15. Victory Flagpole trigger
     const fp = world.flagpole;
     if (!fp.triggered && player.x + player.w >= fp.x - 14 && player.x <= fp.x + 20) {
       fp.triggered = true;
@@ -619,9 +900,10 @@
       player.facing = 1;
       addXp(250);
       audio.flagpole();
-      queueAchievement("OFFER ACCEPTED!");
-      addPopup(fp.x, fp.topY - 12, "OFFER RECEIVED!!", "#ffd23f");
-      spawnParticles(fp.x, player.y, "#ffd23f", 22, 220);
+      const isFinal = currentWorldIndex === window.LevelBuilder.WORLDS.length - 1;
+      queueAchievement(isFinal ? "CAREER QUEST COMPLETE!" : `${world.code} CLEARED!`);
+      addPopup(fp.x, fp.topY - 12, isFinal ? "SIGNED OFFER!!" : "STAGE CLEAR!!", "#ffd23f");
+      spawnParticles(fp.x, player.y, "#ffd23f", 24, 220);
     }
   }
 
@@ -630,14 +912,9 @@
     const targetPlayerY = fp.baseY - player.h;
     const targetFlagY = fp.baseY - 44;
 
-    if (player.y < targetPlayerY) {
-      player.y = Math.min(targetPlayerY, player.y + 185 * dt);
-    }
-    if (fp.flagY < targetFlagY) {
-      fp.flagY = Math.min(targetFlagY, fp.flagY + 175 * dt);
-    }
+    if (player.y < targetPlayerY) player.y = Math.min(targetPlayerY, player.y + 185 * dt);
+    if (fp.flagY < targetFlagY) fp.flagY = Math.min(targetFlagY, fp.flagY + 175 * dt);
 
-    // Celebratory pixel fireworks while sliding
     if (Math.random() < dt * 5) {
       const fx = fp.x - 140 + Math.random() * 260;
       const fy = 80 + Math.random() * 140;
@@ -649,31 +926,51 @@
       phase = "victory";
       audio.victory();
       const secs = elapsedRun.toFixed(1);
+      const hasNext = currentWorldIndex < window.LevelBuilder.WORLDS.length - 1;
+      const nextMeta = hasNext ? window.LevelBuilder.WORLDS[currentWorldIndex + 1] : null;
+
+      victoryKickerEl.textContent = hasNext
+        ? `🏆 ${world.code} CLEAR · ${world.title}`
+        : "🏆 ALL 4 WORLDS CLEARED!";
+      victoryTitleEl.textContent = hasNext ? "STAGE COMPLETE!" : "OFFER SIGNED!";
+      victoryTextEl.textContent = hasNext
+        ? `Up next: ${nextMeta.code} — ${nextMeta.title} (${nextMeta.desc})`
+        : "You crushed THE LOWBALL OFFER and beat Job Hunting on Easy Mode!";
+
       victoryStatsEl.innerHTML = `
         <div class="stat-box"><div class="stat-label">LEVEL</div><div class="stat-val">LVL ${level}</div></div>
         <div class="stat-box"><div class="stat-label">ROLES</div><div class="stat-val">X${String(roles).padStart(2, "0")}</div></div>
         <div class="stat-box"><div class="stat-label">STOMPED</div><div class="stat-val">${stompedCount}</div></div>
         <div class="stat-box"><div class="stat-label">TIME</div><div class="stat-val">${secs}s</div></div>
       `;
-      btnSwitchMode.textContent = mode === "easy" ? "TRY HARD MODE" : "TRY EASY MODE";
+
+      if (hasNext) {
+        btnNextWorld.textContent = `▶ NEXT: ${nextMeta.shortName}`;
+        btnNextWorld.style.display = "inline-block";
+      } else {
+        btnNextWorld.textContent = "▶ NEW CAMPAIGN (1-1)";
+        btnNextWorld.style.display = "inline-block";
+      }
+
       showScreen(screenVictory);
     }
   }
 
   function updateEffects(dt) {
-    // Camera follow with smooth look-ahead
-    const targetCamX = Math.max(0, Math.min(world.width - W, player.x - W * 0.34));
+    let targetCamX = Math.max(0, Math.min(world.width - W, player.x - W * 0.34));
+    // Lock camera cleanly on Boss Arena during the showdown!
+    if (world.boss && world.boss.active && !world.boss.defeated) {
+      targetCamX = world.boss.arenaLeft - 10;
+    }
     camX += (targetCamX - camX) * Math.min(1, dt * 8.5);
 
     if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
 
-    // Jump trail dots
     for (let i = jumpTrail.length - 1; i >= 0; i--) {
       jumpTrail[i].life -= dt;
       if (jumpTrail[i].life <= 0) jumpTrail.splice(i, 1);
     }
 
-    // Particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -683,7 +980,6 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // Floating score/action popups
     for (let i = popups.length - 1; i >= 0; i--) {
       const pop = popups[i];
       pop.life -= dt;
@@ -697,68 +993,91 @@
   function render() {
     ctx.save();
 
-    // Screen shake offset
     if (shakeTimer > 0) {
-      const sx = (Math.random() - 0.5) * shakeMag;
-      const sy = (Math.random() - 0.5) * shakeMag;
-      ctx.translate(sx, sy);
+      ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
     }
 
-    // 1. Parallax 16-bit Teal Night Background
-    window.Sprites.drawBackground(ctx, W, H, camX, time, stars);
+    // 1. World-Themed 16-bit Parallax Background
+    window.Sprites.drawBackground(ctx, W, H, camX, time, stars, world.theme);
 
-    // World space transform
     ctx.save();
     ctx.translate(-Math.round(camX), 0);
 
     // 2. Ground Masonry Platforms
     for (const p of world.platforms) {
       if (p.x + p.w < camX - 60 || p.x > camX + W + 60) continue;
-      window.Sprites.drawMasonryPlatform(ctx, p.x, p.y, p.w, p.h, p.seed);
+      window.Sprites.drawMasonryPlatform(ctx, p.x, p.y, p.w, p.h, p.seed, world.theme);
     }
 
-    // 3. Moving Platforms
+    // 3. Moving Platforms & Elevators
     for (const mp of world.movingPlatforms) {
-      window.Sprites.drawMasonryPlatform(ctx, mp.x, mp.y, mp.w, mp.h, 7);
+      window.Sprites.drawMasonryPlatform(ctx, mp.x, mp.y, mp.w, mp.h, 7, world.theme);
     }
 
-    // 4. Mario Brick & '?' Mystery Blocks
+    // 4. Crumbling WAITLIST Platforms
+    for (const c of world.crumbles) {
+      if (c.x + c.w < camX - 40 || c.x > camX + W + 40) continue;
+      window.Sprites.drawCrumblePlatform(ctx, c, time);
+    }
+
+    // 5. LINKEDIN FEED Conveyors
+    for (const cv of world.conveyors) {
+      if (cv.x + cv.w < camX - 40 || cv.x > camX + W + 40) continue;
+      window.Sprites.drawConveyor(ctx, cv, time);
+    }
+
+    // 6. Mario Brick & '?' Blocks
     for (const b of world.blocks) {
       if (b.x + b.size < camX - 40 || b.x > camX + W + 40) continue;
       const bump = b.bump || 0;
       if (b.kind === "question") {
         window.Sprites.drawQuestionBlock(ctx, b.x, b.y, b.size, b.used, time, bump);
       } else {
-        window.Sprites.drawBrickBlock(ctx, b.x, b.y + bump, b.size);
+        window.Sprites.drawBrickBlock(ctx, b.x, b.y + bump, b.size, world.theme);
       }
     }
 
-    // 5. Referral Spring Pads
+    // 7. Rhythmic Laser Gates
+    for (const lg of world.lasers) {
+      if (lg.x < camX - 50 || lg.x > camX + W + 50) continue;
+      window.Sprites.drawLaserGate(ctx, lg, time);
+    }
+
+    // 8. Boss Arena Barrier Wall (vanishes when boss defeated!)
+    if (world.boss && world.boss.active && !world.boss.defeated) {
+      const bx = world.boss.arenaRight;
+      ctx.fillStyle = "rgba(255, 90, 95, 0.28)";
+      ctx.fillRect(bx - 4, 150, 18, 275);
+      ctx.fillStyle = "#ff5a5f";
+      ctx.fillRect(bx + 2, 150, 6, 275);
+    }
+
+    // 9. Referral Spring Pads
     for (const sp of world.springs) {
       window.Sprites.drawSpringPad(ctx, sp.x, sp.y, sp.w, sp.h, sp.compress);
     }
 
-    // 6. Checkpoints & Signposts
+    // 10. Checkpoints & Signposts
     for (const s of world.signposts) {
       if (s.x < camX - 120 || s.x > camX + W + 120) continue;
       window.Sprites.drawSignpost(ctx, s, time);
     }
 
-    // 7. Victory Flagpole
+    // 11. Victory Flagpole
     window.Sprites.drawFlagpole(ctx, world.flagpole, time);
 
-    // 8. Golden Role Coins
+    // 12. Coins
     for (const c of world.coins) {
       if (c.collected || c.x < camX - 30 || c.x > camX + W + 30) continue;
       window.Sprites.drawCoin(ctx, c.x, c.y, time);
     }
 
-    // 9. Power-ups
+    // 13. Power-ups
     for (const p of powerups) {
       window.Sprites.drawPowerUp(ctx, p, time);
     }
 
-    // 10. Dotted white jump trail (banner signature!)
+    // 14. Jump trail dots
     for (const t of jumpTrail) {
       ctx.globalAlpha = Math.max(0, t.life / 0.55) * 0.85;
       ctx.fillStyle = "#f8f7f2";
@@ -766,21 +1085,28 @@
     }
     ctx.globalAlpha = 1;
 
-    // 11. Enemies
+    // 15. Enemies
     for (const e of world.enemies) {
       if (!e.alive && e.squashed <= 0) continue;
       if (e.x + e.w < camX - 60 || e.x > camX + W + 60) continue;
-      if (e.type === "ghost") {
-        window.Sprites.drawGhost(ctx, e, time);
-      } else {
-        window.Sprites.drawRejectBot(ctx, e, time);
+      if (e.type === "ghost") window.Sprites.drawGhost(ctx, e, time);
+      else if (e.type === "takehome") window.Sprites.drawTakeHome(ctx, e, time);
+      else if (e.type === "scope") window.Sprites.drawScopeCreep(ctx, e, time);
+      else window.Sprites.drawRejectBot(ctx, e, time);
+    }
+
+    // 16. Boss & Boss Projectiles
+    if (world.boss) {
+      window.Sprites.drawBoss(ctx, world.boss, time);
+      for (const proj of bossProjectiles) {
+        window.Sprites.drawBossProjectile(ctx, proj, time);
       }
     }
 
-    // 12. Playable Teal Bird Hero
+    // 17. Playable Teal Bird Hero
     window.Sprites.drawTealBird(ctx, player, time);
 
-    // 13. Pixel Particles
+    // 18. Pixel Particles
     for (const p of particles) {
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
@@ -788,7 +1114,7 @@
     }
     ctx.globalAlpha = 1;
 
-    // 14. Floating Action Popups
+    // 19. Floating Action Popups
     ctx.font = 'bold 10px "Press Start 2P", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -803,7 +1129,7 @@
 
     ctx.restore();
 
-    // 15. Retro 16-bit HUD Overlay
+    // 20. Retro HUD & Boss Health Bar
     if (phase !== "title") {
       window.Sprites.drawHUD(ctx, {
         level,
@@ -812,16 +1138,20 @@
         maxHearts: player.maxHearts,
         roles,
         mode,
+        worldCode: world.code,
+        worldTitle: world.title,
         hasShield: player.hasShield,
         starTimer: player.starTimer,
         progress: player.x / world.flagpole.x,
       });
+      if (world.boss) {
+        window.Sprites.drawBossBar(ctx, world.boss, W);
+      }
     }
 
     ctx.restore();
   }
 
-  // Main fixed-clamped rAF game loop
   let lastTs = 0;
   function loop(ts) {
     const dt = Math.min(0.033, lastTs ? (ts - lastTs) / 1000 : 0.016);
@@ -835,10 +1165,8 @@
       updateFlagSlide(dt);
       updateEffects(dt);
     } else if (phase === "title") {
-      // Gentle living attract-mode camera drift behind title card!
       camX = 240 + Math.sin(time * 0.22) * 240;
     } else if (phase === "victory") {
-      // Keep celebratory particles drifting
       updateEffects(dt);
     }
 
@@ -846,7 +1174,7 @@
     requestAnimationFrame(loop);
   }
 
-  // Keyboard Controls
+  // Keyboard controls
   window.addEventListener("keydown", (e) => {
     const code = e.code;
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(code)) {
@@ -873,13 +1201,20 @@
     }
 
     if (code === "KeyR" && (phase === "playing" || phase === "gameover" || phase === "paused")) {
-      startNewRun(mode);
+      startWorld(currentWorldIndex, false);
       return;
     }
 
-    if (code === "Enter" && phase === "title") {
-      startNewRun(mode);
-      return;
+    if (code === "Enter") {
+      if (phase === "title") {
+        startWorld(currentWorldIndex, false);
+        return;
+      }
+      if (phase === "victory") {
+        const hasNext = currentWorldIndex < window.LevelBuilder.WORLDS.length - 1;
+        startWorld(hasNext ? currentWorldIndex + 1 : 0, hasNext);
+        return;
+      }
     }
 
     if (code === "ArrowLeft" || code === "KeyA") keys.left = true;
@@ -897,7 +1232,11 @@
     if (code === "Space" || code === "ArrowUp" || code === "KeyW") keys.jumpHeld = false;
   });
 
-  // UI Button Wiring
+  // UI Wiring
+  worldChips.forEach((chip) => {
+    chip.addEventListener("click", () => updateWorldSelectorUI(Number(chip.dataset.world)));
+  });
+
   modeButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       modeButtons.forEach((b) => b.classList.remove("selected"));
@@ -906,7 +1245,14 @@
     });
   });
 
-  btnStart.addEventListener("click", () => startNewRun(mode));
+  btnWorlds.addEventListener("click", () => {
+    phase = "title";
+    audio.stopBgm();
+    updateWorldSelectorUI(currentWorldIndex);
+    showScreen(screenTitle);
+  });
+
+  btnStart.addEventListener("click", () => startWorld(currentWorldIndex, false));
   btnSound.addEventListener("click", () => {
     const on = audio.toggle();
     btnSound.textContent = on ? "SFX: ON" : "SFX: OFF";
@@ -922,7 +1268,7 @@
       audio.startBgm();
     }
   });
-  btnRestart.addEventListener("click", () => startNewRun(mode));
+  btnRestart.addEventListener("click", () => startWorld(currentWorldIndex, false));
   btnResume.addEventListener("click", () => {
     phase = "playing";
     showScreen(null);
@@ -931,18 +1277,31 @@
   btnPauseTitle.addEventListener("click", () => {
     phase = "title";
     audio.stopBgm();
+    updateWorldSelectorUI(currentWorldIndex);
     showScreen(screenTitle);
   });
   btnRetryCheckpoint.addEventListener("click", () => respawnAtCheckpoint());
-  btnRetryFull.addEventListener("click", () => startNewRun(mode));
-  btnPlayAgain.addEventListener("click", () => startNewRun(mode));
-  btnSwitchMode.addEventListener("click", () => {
-    const nextMode = mode === "easy" ? "hard" : "easy";
-    modeButtons.forEach((b) => b.classList.toggle("selected", b.dataset.mode === nextMode));
-    startNewRun(nextMode);
+  btnRetryFull.addEventListener("click", () => startWorld(currentWorldIndex, false));
+  btnGameOverWorlds.addEventListener("click", () => {
+    phase = "title";
+    audio.stopBgm();
+    updateWorldSelectorUI(currentWorldIndex);
+    showScreen(screenTitle);
   });
 
-  // Touch Controls Wiring
+  btnNextWorld.addEventListener("click", () => {
+    const hasNext = currentWorldIndex < window.LevelBuilder.WORLDS.length - 1;
+    startWorld(hasNext ? currentWorldIndex + 1 : 0, hasNext);
+  });
+  btnPlayAgain.addEventListener("click", () => startWorld(currentWorldIndex, false));
+  btnSwitchMode.addEventListener("click", () => {
+    phase = "title";
+    audio.stopBgm();
+    updateWorldSelectorUI(currentWorldIndex);
+    showScreen(screenTitle);
+  });
+
+  // Touch Controls
   document.querySelectorAll(".touch-btn").forEach((btn) => {
     const action = btn.dataset.key;
     const press = (ev) => {
@@ -966,6 +1325,6 @@
     btn.addEventListener("pointercancel", release);
   });
 
-  // Kick off render loop!
+  updateWorldSelectorUI(0);
   requestAnimationFrame(loop);
 })();

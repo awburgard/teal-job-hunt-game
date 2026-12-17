@@ -24,9 +24,10 @@
         <span class="brand-tagline">Your career companion.</span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-worlds" class="pixel-btn" type="button" title="Select World">WORLDS</button>
         <button id="btn-sound" class="pixel-btn" type="button" title="Toggle Chiptune Audio (M)">SFX: ON</button>
         <button id="btn-pause" class="pixel-btn" type="button" title="Pause Game (P)">PAUSE</button>
-        <button id="btn-restart" class="pixel-btn" type="button" title="Restart Level (R)">RESTART</button>
+        <button id="btn-restart" class="pixel-btn" type="button" title="Restart World (R)">RESTART</button>
       </div>
     </header>
 
@@ -42,11 +43,11 @@
         </div>
       </div>
 
-      <!-- Title / Start Overlay -->
+      <!-- Title / World Select Overlay -->
       <div id="screen-title" class="overlay-screen active">
         <div class="title-card">
           <div class="title-badge">
-            <span class="badge-dot"></span> 16-BIT CAREER QUEST · WORLD 1-1
+            <span class="badge-dot"></span> 16-BIT CAREER QUEST · 4 WORLDS + BOSS
           </div>
           <h1 class="pixel-headline">
             <span class="headline-white">JOB HUNTING</span>
@@ -56,8 +57,29 @@
             </span>
           </h1>
           <p class="title-subtitle">
-            Guide the <strong>Teal bird</strong> from <span>RESUME</span> to <span>OFFER</span>. Stomp auto-reject bots, leap over the <span>GHOSTED</span> chasm, and unlock recruiter achievements.
+            Guide the <strong>Teal bird</strong> across 4 worlds — dodge <span>5-Yr Lasers</span>, <span>Waitlist Blocks</span>, <span>Scope Creep</span>, and defeat <span>THE LOWBALL OFFER</span>!
           </p>
+
+          <!-- 4-World Selector -->
+          <div id="world-picker" class="world-picker" role="radiogroup" aria-label="Select starting world">
+            <button class="world-chip selected" type="button" data-world="0">
+              <span class="world-code">1-1</span>
+              <span class="world-name">APPLY</span>
+            </button>
+            <button class="world-chip" type="button" data-world="1">
+              <span class="world-code">1-2</span>
+              <span class="world-name">INTERVIEW</span>
+            </button>
+            <button class="world-chip" type="button" data-world="2">
+              <span class="world-code">1-3</span>
+              <span class="world-name">SKY CLIMB</span>
+            </button>
+            <button class="world-chip boss-chip" type="button" data-world="3">
+              <span class="world-code">1-4</span>
+              <span class="world-name">OFFER BOSS</span>
+            </button>
+          </div>
+          <div id="world-desc" class="world-desc">W1-1: Resume to Offer · ATS Bots &amp; Ghosted Chasm</div>
 
           <div class="mode-picker" role="radiogroup" aria-label="Difficulty mode">
             <button id="mode-easy" class="mode-option selected" type="button" data-mode="easy">
@@ -66,7 +88,7 @@
             </button>
             <button id="mode-hard" class="mode-option" type="button" data-mode="hard">
               <span class="mode-name">HARD MODE <small>(SOLO HUNT)</small></span>
-              <span class="mode-desc">2 Hearts · Classic Single Jump · Faster Ghosts</span>
+              <span class="mode-desc">2 Hearts · Classic Single Jump · Faster Enemies</span>
             </button>
           </div>
 
@@ -88,7 +110,7 @@
           <p class="modal-text">Catch your breath. Your checkpoints and XP are saved.</p>
           <div class="modal-actions">
             <button id="btn-resume" class="start-btn" type="button">▶ RESUME</button>
-            <button id="btn-pause-title" class="pixel-btn lg" type="button">MAIN MENU</button>
+            <button id="btn-pause-title" class="pixel-btn lg" type="button">WORLD SELECT</button>
           </div>
         </div>
       </div>
@@ -100,22 +122,24 @@
           <h2 class="modal-title">GHOSTED!</h2>
           <p id="gameover-stats" class="modal-text">Don't worry — every great offer takes a few runs.</p>
           <div class="modal-actions">
-            <button id="btn-retry-checkpoint" class="start-btn" type="button">↺ RETRY FROM CHECKPOINT</button>
-            <button id="btn-retry-full" class="pixel-btn lg" type="button">FULL RESTART</button>
+            <button id="btn-retry-checkpoint" class="start-btn" type="button">↺ RETRY CHECKPOINT</button>
+            <button id="btn-retry-full" class="pixel-btn lg" type="button">RESTART WORLD</button>
+            <button id="btn-gameover-worlds" class="pixel-btn lg" type="button">WORLDS</button>
           </div>
         </div>
       </div>
 
-      <!-- Victory / Offer Overlay -->
+      <!-- World Clear / Grand Victory Overlay -->
       <div id="screen-victory" class="overlay-screen">
         <div class="modal-card victory">
-          <div class="modal-kicker gold">🏆 ACHIEVEMENT UNLOCKED</div>
-          <h2 class="modal-title gold">OFFER ACCEPTED!</h2>
-          <p class="modal-text">You cleared the Ghosted chasm and planted the Teal flag!</p>
+          <div id="victory-kicker" class="modal-kicker gold">🏆 STAGE CLEAR!</div>
+          <h2 id="victory-title" class="modal-title gold">OFFER ACCEPTED!</h2>
+          <p id="victory-text" class="modal-text">You cleared the stage and planted the Teal flag!</p>
           <div id="victory-stats" class="stats-grid"></div>
           <div class="modal-actions">
-            <button id="btn-play-again" class="start-btn" type="button">▶ PLAY AGAIN</button>
-            <button id="btn-switch-mode" class="pixel-btn lg" type="button">TRY HARD MODE</button>
+            <button id="btn-next-world" class="start-btn" type="button">▶ NEXT WORLD</button>
+            <button id="btn-play-again" class="pixel-btn lg" type="button">REPLAY</button>
+            <button id="btn-switch-mode" class="pixel-btn lg" type="button">WORLD SELECT</button>
           </div>
         </div>
       </div>
@@ -132,9 +156,9 @@
 
     <footer class="arcade-footer">
       <div class="legend-items">
-        <span><i class="dot gold"></i> <strong>? Blocks</strong>: Keyword Coins, Teal Shield & Warm Referral Star</span>
-        <span><i class="dot mint"></i> <strong>Checkpoints</strong>: RESUME → INTRO → INTERVIEW → OFFER</span>
-        <span><i class="dot red"></i> <strong>Stomp</strong> Auto-Reject Bots & Ghosts from above!</span>
+        <span><i class="dot gold"></i> <strong>New Obstacles</strong>: Waitlist Blocks, LinkedIn Conveyors, 5-Yr Lasers &amp; Boss Arena</span>
+        <span><i class="dot mint"></i> <strong>4 Worlds</strong>: Apply → Interview → Sky Climb → Offer Boss</span>
+        <span><i class="dot red"></i> <strong>Stomp</strong> ATS Bots, Ghosts, Take-Homes, Scope Creep &amp; Lowball Boss!</span>
       </div>
     </footer>
   </div>

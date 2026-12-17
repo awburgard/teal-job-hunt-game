@@ -107,8 +107,8 @@ html, body {
 }
 
 .pixel-btn.lg {
-  font-size: 11px;
-  padding: 13px 18px;
+  font-size: 10.5px;
+  padding: 12px 16px;
 }
 
 .stage-frame {
@@ -133,22 +133,22 @@ html, body {
   image-rendering: crisp-edges;
 }
 
-/* Achievement Toast — exact reference aesthetic */
+/* Achievement Toast */
 .achievement-toast {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: 14px;
+  right: 14px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
+  gap: 10px;
+  padding: 9px 14px;
   background: rgba(7, 28, 25, 0.95);
   border: 2px solid var(--gold);
   box-shadow:
     0 0 0 2px #071c19,
     0 0 0 4px rgba(255, 210, 63, 0.4),
     0 0 24px rgba(255, 210, 63, 0.35);
-  transform: translateY(-130%);
+  transform: translateY(-140%);
   opacity: 0;
   pointer-events: none;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
@@ -161,22 +161,22 @@ html, body {
 }
 
 .trophy-icon {
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1;
   filter: drop-shadow(0 0 6px rgba(255, 210, 63, 0.6));
 }
 
 .achievement-kicker {
   font-family: "Press Start 2P", monospace;
-  font-size: 8px;
+  font-size: 7.5px;
   color: var(--gold);
-  letter-spacing: 0.06em;
-  margin-bottom: 5px;
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
 }
 
 .achievement-title {
   font-family: "Press Start 2P", monospace;
-  font-size: 11px;
+  font-size: 10px;
   color: var(--cream);
   letter-spacing: 0.04em;
 }
@@ -194,7 +194,7 @@ html, body {
   pointer-events: none;
   transition: opacity 0.22s ease;
   z-index: 15;
-  padding: 20px;
+  padding: 14px;
 }
 
 .overlay-screen.active {
@@ -204,8 +204,8 @@ html, body {
 
 .title-card,
 .modal-card {
-  width: min(670px, 95%);
-  padding: 26px 28px;
+  width: min(700px, 96%);
+  padding: 18px 24px;
   background: var(--bg-card);
   border: 3px solid var(--teal-mint);
   border-radius: 8px;
@@ -231,13 +231,13 @@ html, body {
   align-items: center;
   gap: 8px;
   font-family: "Press Start 2P", monospace;
-  font-size: 9px;
+  font-size: 8.5px;
   color: var(--teal-mint);
   background: rgba(108, 232, 198, 0.1);
   border: 1px solid rgba(108, 232, 198, 0.35);
-  padding: 6px 12px;
+  padding: 5px 11px;
   border-radius: 4px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .badge-dot {
@@ -249,20 +249,20 @@ html, body {
 }
 
 .pixel-headline {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   font-family: "Press Start 2P", monospace;
-  font-size: clamp(20px, 3.1vw, 31px);
-  line-height: 1.45;
+  font-size: clamp(18px, 2.7vw, 27px);
+  line-height: 1.4;
   text-shadow: 0 4px 0 #041311;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .headline-row {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -277,10 +277,10 @@ html, body {
 }
 
 .title-subtitle {
-  margin: 0 auto 18px;
-  max-width: 540px;
-  font-size: 14px;
-  line-height: 1.55;
+  margin: 0 auto 12px;
+  max-width: 580px;
+  font-size: 13px;
+  line-height: 1.48;
   color: #cde8e2;
 }
 
@@ -289,16 +289,77 @@ html, body {
   font-weight: 700;
 }
 
+/* 4-World Selector */
+.world-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.world-chip {
+  padding: 9px 6px;
+  background: rgba(15, 53, 47, 0.65);
+  border: 2px solid rgba(108, 232, 198, 0.24);
+  border-radius: 6px;
+  color: var(--cream);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.world-chip:hover {
+  border-color: rgba(108, 232, 198, 0.7);
+}
+
+.world-chip.selected {
+  background: rgba(24, 83, 73, 0.9);
+  border-color: var(--gold);
+  box-shadow: 0 0 16px rgba(255, 210, 63, 0.25);
+}
+
+.world-chip.boss-chip.selected {
+  background: rgba(88, 24, 34, 0.85);
+  border-color: var(--coral);
+  box-shadow: 0 0 18px rgba(255, 90, 95, 0.35);
+}
+
+.world-code {
+  font-family: "Press Start 2P", monospace;
+  font-size: 9px;
+  color: var(--gold);
+}
+
+.world-chip.boss-chip .world-code {
+  color: var(--coral);
+}
+
+.world-name {
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  color: var(--cream);
+}
+
+.world-desc {
+  font-size: 12px;
+  color: var(--teal-mint);
+  margin-bottom: 11px;
+  min-height: 16px;
+}
+
 .mode-picker {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 18px;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .mode-option {
   text-align: left;
-  padding: 12px 14px;
+  padding: 9px 12px;
   background: rgba(15, 53, 47, 0.7);
   border: 2px solid rgba(108, 232, 198, 0.25);
   border-radius: 6px;
@@ -306,8 +367,8 @@ html, body {
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+  gap: 4px;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .mode-option:hover {
@@ -322,24 +383,24 @@ html, body {
 
 .mode-name {
   font-family: "Press Start 2P", monospace;
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--gold);
 }
 
 .mode-name small {
   color: var(--teal-mint);
-  font-size: 8px;
+  font-size: 7.5px;
 }
 
 .mode-desc {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #c5e3dd;
 }
 
 .start-btn {
   font-family: "Press Start 2P", monospace;
-  font-size: 13px;
-  padding: 14px 26px;
+  font-size: 12px;
+  padding: 12px 22px;
   background: linear-gradient(180deg, #ffe066 0%, #f5b922 100%);
   color: #13221f;
   border: 2px solid #fff3b8;
@@ -359,20 +420,20 @@ html, body {
 }
 
 .controls-strip {
-  margin-top: 16px;
+  margin-top: 11px;
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 14px;
-  font-size: 12px;
+  gap: 12px;
+  font-size: 11.5px;
   color: #9dc8bf;
 }
 
 kbd {
   display: inline-block;
-  padding: 2px 6px;
+  padding: 2px 5px;
   font-family: "Press Start 2P", monospace;
-  font-size: 9px;
+  font-size: 8px;
   color: var(--cream);
   background: #0d322c;
   border: 1px solid var(--teal-mint);
@@ -395,7 +456,7 @@ kbd {
 .modal-title {
   margin: 0 0 10px;
   font-family: "Press Start 2P", monospace;
-  font-size: 26px;
+  font-size: 24px;
   color: var(--cream);
   text-shadow: 0 4px 0 #041311;
 }
@@ -405,14 +466,14 @@ kbd {
 }
 
 .modal-text {
-  margin: 0 0 20px;
+  margin: 0 0 18px;
   font-size: 14px;
   color: #c9e5df;
 }
 
 .modal-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   justify-content: center;
   flex-wrap: wrap;
 }
@@ -421,7 +482,7 @@ kbd {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .stat-box {
@@ -455,8 +516,8 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px 18px;
-  font-size: 12.5px;
+  gap: 8px 16px;
+  font-size: 12px;
   color: #b7dbd4;
 }
 
@@ -519,6 +580,9 @@ kbd {
 @media (max-width: 760px) {
   .brand-tagline {
     display: none;
+  }
+  .world-picker {
+    grid-template-columns: repeat(2, 1fr);
   }
   .mode-picker {
     grid-template-columns: 1fr;
