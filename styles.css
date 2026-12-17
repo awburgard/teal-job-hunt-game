@@ -850,6 +850,15 @@ kbd {
     padding: 7px 8px;
   }
 
+  .btn-label {
+    display: none;
+  }
+
+  .mobile-deck-hint {
+    text-align: center;
+    line-height: 1.4;
+  }
+
   .mobile-deck {
     display: flex;
   }
