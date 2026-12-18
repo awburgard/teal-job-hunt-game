@@ -32,10 +32,11 @@
   const btnResume = document.getElementById("btn-resume");
   const btnPauseTitle = document.getElementById("btn-pause-title");
   const btnRetryCheckpoint = document.getElementById("btn-retry-checkpoint");
-  const btnGameOverSubmit = document.getElementById("btn-gameover-submit");
+  const btnGameOverWorlds = document.getElementById("btn-gameover-worlds");
   const btnRetryFull = document.getElementById("btn-retry-full");
   const btnNextWorld = document.getElementById("btn-next-world");
   const btnPlayAgain = document.getElementById("btn-play-again");
+  const shareBarEl = document.querySelector(".share-bar");
   const modeButtons = document.querySelectorAll(".mode-option");
   const worldChips = document.querySelectorAll(".world-chip");
 
@@ -189,9 +190,16 @@
     };
   }
 
-  function prepareScoreSubmitModal(isGameOverSummary = false) {
+  function prepareScoreSubmitModal(showSubmitAndShare = false) {
     lastRunStats = buildRunStats();
     lastRunStats.weeklyRank = null;
+
+    scoreSubmitForm.style.display = showSubmitAndShare ? "block" : "none";
+    if (shareBarEl) shareBarEl.style.display = showSubmitAndShare ? "grid" : "none";
+    btnVictoryLeaderboard.style.display = showSubmitAndShare ? "inline-block" : "none";
+
+    if (!showSubmitAndShare) return;
+
     if (inputPlayerName && !inputPlayerName.value) {
       inputPlayerName.value = localStorage.getItem("teal_arcade_name") || "";
     }
@@ -202,21 +210,6 @@
     btnSubmitScore.textContent = "SUBMIT";
     submitFeedbackEl.textContent = "";
     submitFeedbackEl.classList.remove("err");
-
-    if (isGameOverSummary) {
-      victoryKickerEl.textContent = `🎮 RUN SUMMARY · ${world.code}`;
-      victoryTitleEl.textContent = `${lastRunStats.score.toLocaleString()} PTS`;
-      victoryTextEl.textContent = "Submit your run to the weekly leaderboard or share your score card!";
-      victoryStatsEl.innerHTML = `
-        <div class="stat-box"><div class="stat-label">SCORE</div><div class="stat-val">${lastRunStats.score.toLocaleString()}</div></div>
-        <div class="stat-box"><div class="stat-label">ROLES</div><div class="stat-val">X${String(roles).padStart(2, "0")}</div></div>
-        <div class="stat-box"><div class="stat-label">STAGE</div><div class="stat-val">${world.code}</div></div>
-        <div class="stat-box"><div class="stat-label">TIME</div><div class="stat-val">${elapsedRun.toFixed(1)}s</div></div>
-      `;
-      btnNextWorld.textContent = "↺ RETRY CHECKPOINT";
-      btnNextWorld.dataset.action = "retry";
-      showScreen(screenVictory);
-    }
   }
 
   async function renderLeaderboard(scope = lbScope) {
@@ -1117,8 +1110,8 @@
         : `🏆 ALL 4 WORLDS CLEARED · ${scoreNow.toLocaleString()} PTS!`;
       victoryTitleEl.textContent = hasNext ? "STAGE COMPLETE!" : "OFFER SIGNED!";
       victoryTextEl.textContent = hasNext
-        ? `Continue to ${nextMeta.code} (${nextMeta.title}) to stack an even bigger score — or submit now!`
-        : "You crushed THE LOWBALL OFFER! Submit your score & share your 16-bit card!";
+        ? `Up next: ${nextMeta.code} — ${nextMeta.title}. Finish World 1-4 to submit your final score!`
+        : "You defeated THE LOWBALL OFFER! Enter your score for this week's Teal Pro giveaway & share your card.";
 
       victoryStatsEl.innerHTML = `
         <div class="stat-box"><div class="stat-label">SCORE</div><div class="stat-val">${scoreNow.toLocaleString()}</div></div>
@@ -1129,7 +1122,8 @@
 
       btnNextWorld.dataset.action = hasNext ? "next" : "new";
       btnNextWorld.textContent = hasNext ? `▶ NEXT: ${nextMeta.shortName}` : "▶ NEW CAMPAIGN (1-1)";
-      prepareScoreSubmitModal(false);
+      // Only prompt for name/email/leaderboard & social sharing at the very end (after clearing World 1-4)!
+      prepareScoreSubmitModal(!hasNext);
       showScreen(screenVictory);
     }
   }
@@ -1462,7 +1456,12 @@
     showScreen(screenTitle);
   });
   btnRetryCheckpoint.addEventListener("click", () => respawnAtCheckpoint());
-  btnGameOverSubmit.addEventListener("click", () => prepareScoreSubmitModal(true));
+  btnGameOverWorlds.addEventListener("click", () => {
+    phase = "title";
+    audio.stopBgm();
+    updateWorldSelectorUI(currentWorldIndex);
+    showScreen(screenTitle);
+  });
   btnRetryFull.addEventListener("click", () => startWorld(currentWorldIndex, false));
 
   btnLeaderboard.addEventListener("click", () => openLeaderboard());
