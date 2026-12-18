@@ -1,7 +1,7 @@
 // Social Layer: Global Leaderboard, Weekly Teal Pro Giveaway Sign-Up & 16-Bit Shareable Score Cards
 window.TealSocial = (() => {
   // Set automatically to live Railway URL for GitHub Pages cross-origin sync; empty string uses same-origin on Railway/localhost
-  const PRODUCTION_API_URL = window.TEAL_LEADERBOARD_API || "https://teal-arcade-production.up.railway.app";
+  const PRODUCTION_API_URL = window.TEAL_LEADERBOARD_API || "https://level-up.tealhq.com";
   const PLAY_LINK = "https://level-up.tealhq.com";
 
   function getApiBase() {

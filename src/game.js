@@ -1516,10 +1516,13 @@
         weeklyRank: result.weeklyRank,
       };
       btnSubmitScore.textContent = "SAVED ✓";
-      const giveawayNote = email
-        ? " · 🎁 Entered to win Teal Pro credits!"
-        : " · (Add email next time for Teal Pro giveaway!)";
-      submitFeedbackEl.textContent = `🏆 Ranked #${result.weeklyRank} of ${result.totalWeekly} this week (${result.entry.score.toLocaleString()} pts)${giveawayNote}`;
+      const tealUrl = result.tealAppUrl || "https://pro.tealhq.com";
+      if (email) {
+        submitFeedbackEl.innerHTML =
+          `🏆 Ranked #${result.weeklyRank} of ${result.totalWeekly} (${result.entry.score.toLocaleString()} pts) · 🎁 Entered! Need a Teal account? <a href="${tealUrl}" target="_blank" rel="noopener" style="color:#ffd23f;font-weight:700;">Sign up free at pro.tealhq.com →</a>`;
+      } else {
+        submitFeedbackEl.textContent = `🏆 Ranked #${result.weeklyRank} of ${result.totalWeekly} (${result.entry.score.toLocaleString()} pts) · (Add email next time to win 1,000 Teal credits!)`;
+      }
       queueAchievement(result.weeklyRank === 1 ? "NEW #1 HIGH SCORE!" : "ON THE LEADERBOARD!");
     } catch (err) {
       btnSubmitScore.disabled = false;
