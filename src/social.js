@@ -2,7 +2,7 @@
 window.TealSocial = (() => {
   // Set automatically to live Railway URL for GitHub Pages cross-origin sync; empty string uses same-origin on Railway/localhost
   const PRODUCTION_API_URL = window.TEAL_LEADERBOARD_API || "https://teal-arcade-production.up.railway.app";
-  const PLAY_LINK = "https://teal-arcade-production.up.railway.app";
+  const PLAY_LINK = "https://level-up.tealhq.com";
 
   function getApiBase() {
     const host = window.location.hostname;
@@ -176,7 +176,7 @@ window.TealSocial = (() => {
     ctx.fillText("CAN YOU BEAT MY SCORE?  PLAY FREE ->", 38, 330);
     ctx.fillStyle = "#ffd23f";
     ctx.textAlign = "right";
-    ctx.fillText("teal-arcade-production.up.railway.app", 762, 330);
+    ctx.fillText("level-up.tealhq.com", 762, 330);
 
     return c.toDataURL("image/png");
   }

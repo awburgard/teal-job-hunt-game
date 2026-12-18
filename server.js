@@ -14,7 +14,7 @@ const PRIZE_URL = process.env.TEAL_PRO_CREDITS_URL || "https://www.tealhq.com/pr
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
 const RESEND_API_KEY = process.env.RESEND_API_KEY || "";
 const RESEND_FROM = process.env.RESEND_FROM || "Teal Arcade <arcade@tealhq.com>";
-const GAME_PUBLIC_URL = process.env.GAME_PUBLIC_URL || "https://awburgard.github.io/teal-job-hunt-game/";
+const GAME_PUBLIC_URL = process.env.GAME_PUBLIC_URL || "https://level-up.tealhq.com";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
