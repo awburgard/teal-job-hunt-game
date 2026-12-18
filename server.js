@@ -1,5 +1,5 @@
 // Teal Arcade Server (level-up.tealhq.com)
-// Serves 16-bit platformer + Global Leaderboard API + Weekly Teal 4 Credit Auto-Provisioner + Postmark Themed Emailer + Private Admin
+// Serves 16-bit platformer + Global Leaderboard API + Weekly Teal 4 Credit Auto-Provisioner + Postmark Themed Emailer + @tealhq.com Magic-Link Admin
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -9,12 +9,21 @@ const tealCredits = require("./src/teal-credits");
 const PORT = Number(process.env.PORT || 8765);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DB_FILE = path.join(DATA_DIR, "leaderboard.json");
-const ROUND_DURATION_MS = Number(process.env.CONTEST_DURATION_HOURS || 168) * 60 * 60 * 1000; // Default 7 days (168h)
+const ROUND_DURATION_MS = Number(process.env.CONTEST_DURATION_HOURS || 168) * 60 * 60 * 1000;
 const GIFT_CREDITS = Math.max(1, Math.floor(Number(process.env.TEAL_GIFT_CREDITS || 1000)));
 const GIFT_EXPIRES_DAYS = Math.max(1, Math.floor(Number(process.env.TEAL_GIFT_EXPIRES_DAYS || 30)));
 const PRIZE_TEXT = process.env.TEAL_PRO_PRIZE_TEXT || `${GIFT_CREDITS.toLocaleString()} Bonus Teal Credits`;
 const TEAL_APP_URL = process.env.TEAL_APP_URL || "https://pro.tealhq.com";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
+const ALLOWED_ADMIN_DOMAINS = (process.env.ALLOWED_ADMIN_DOMAINS || "tealhq.com")
+  .split(",")
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean);
+const EXTRA_ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "")
+  .split(",")
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean);
+const SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || ADMIN_TOKEN || crypto.randomBytes(32).toString("hex");
 const POSTMARK_SERVER_TOKEN = process.env.POSTMARK_SERVER_TOKEN || "";
 const POSTMARK_FROM = process.env.POSTMARK_FROM || "Teal Arcade <assistant@teal-pro.com>";
 const POSTMARK_MESSAGE_STREAM = process.env.POSTMARK_MESSAGE_STREAM || "outbound";
@@ -31,15 +40,82 @@ const MIME_TYPES = {
   ".ico": "image/x-icon",
 };
 
+// In-memory rate limiters & one-time magic-link tokens
 const rateBuckets = new Map();
-function isRateLimited(ip) {
+const magicTokens = new Map(); // token -> { email, expiresAt }
+
+function isRateLimited(bucketKey, limit = 25, windowMs = 15 * 60 * 1000) {
   const now = Date.now();
-  const windowMs = 15 * 60 * 1000;
-  const arr = (rateBuckets.get(ip) || []).filter((ts) => now - ts < windowMs);
-  if (arr.length >= 25) return true;
+  const arr = (rateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
+  if (arr.length >= limit) return true;
   arr.push(now);
-  rateBuckets.set(ip, arr);
+  rateBuckets.set(bucketKey, arr);
   return false;
+}
+
+function isAllowedAdminEmail(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return false;
+  if (EXTRA_ADMIN_EMAILS.includes(clean)) return true;
+  const domain = clean.split("@")[1];
+  return ALLOWED_ADMIN_DOMAINS.includes(domain);
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0) {
+      out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return out;
+}
+
+function signSession(email, ttlMs = 7 * 24 * 60 * 60 * 1000) {
+  const payload = Buffer.from(JSON.stringify({ email, exp: Date.now() + ttlMs })).toString("base64url");
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifySession(cookieVal) {
+  if (!cookieVal || !cookieVal.includes(".")) return null;
+  const [payload, sig] = cookieVal.split(".");
+  if (!payload || !sig) return null;
+  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (!parsed.email || !parsed.exp || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function getAdminAuth(req, urlObj) {
+  // 1. Check signed HttpOnly cookie session
+  const cookies = parseCookies(req);
+  const sess = verifySession(cookies.teal_arcade_admin);
+  if (sess) {
+    return { authorized: true, via: "session", email: sess.email, token: "" };
+  }
+  // 2. Fallback: ADMIN_TOKEN header or query param
+  if (ADMIN_TOKEN) {
+    const headerToken = req.headers["x-admin-token"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    const queryToken = urlObj.searchParams.get("token") || "";
+    const candidate = headerToken || queryToken;
+    if (
+      candidate &&
+      candidate.length === ADMIN_TOKEN.length &&
+      crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(ADMIN_TOKEN))
+    ) {
+      return { authorized: true, via: "token", email: "Admin Token", token: queryToken };
+    }
+  }
+  return { authorized: false };
 }
 
 function ensureDataDir() {
@@ -207,8 +283,6 @@ function buildWinnerEmailHtml(winnerEntry, round, variant = "provisioned") {
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background-color:#071f1c;border:3px solid #6ce8c6;border-radius:12px;overflow:hidden;">
-
-          <!-- Top Brand Header -->
           <tr>
             <td style="background-color:#0a2d28;padding:20px 28px;border-bottom:2px solid #1e514b;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
@@ -226,8 +300,6 @@ function buildWinnerEmailHtml(winnerEntry, round, variant = "provisioned") {
               </table>
             </td>
           </tr>
-
-          <!-- Hero Achievement Banner -->
           <tr>
             <td style="padding:28px 28px 18px;text-align:center;background:linear-gradient(180deg,#0b312b 0%,#071f1c 100%);">
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:0 auto 18px;background-color:#071b18;border:2px solid #ffd23f;border-radius:6px;">
@@ -238,7 +310,6 @@ function buildWinnerEmailHtml(winnerEntry, round, variant = "provisioned") {
                   </td>
                 </tr>
               </table>
-
               <h1 style="margin:0 0 10px;font-size:28px;line-height:1.25;font-weight:800;color:#f8f7f2;">
                 JOB HUNTING ON <span style="color:#ffd23f;">EASY MODE.</span>
               </h1>
@@ -247,10 +318,7 @@ function buildWinnerEmailHtml(winnerEntry, round, variant = "provisioned") {
               </p>
             </td>
           </tr>
-
           ${scoreCardBlock}
-
-          <!-- Teal 4 Provisioning / Sign-Up Box -->
           <tr>
             <td style="padding:0 28px 26px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0e3832;border:2px solid #ffd23f;border-radius:8px;">
@@ -270,13 +338,9 @@ function buildWinnerEmailHtml(winnerEntry, round, variant = "provisioned") {
               </table>
             </td>
           </tr>
-
-          <!-- Pixel Grass Accent Strip -->
           <tr>
             <td style="height:6px;background-color:#6ce8c6;font-size:0;line-height:0;">&nbsp;</td>
           </tr>
-
-          <!-- Footer -->
           <tr>
             <td style="background-color:#061a17;padding:18px 28px;text-align:center;">
               <p style="margin:0 0 8px;font-size:13px;color:#9dc8bf;">
@@ -290,7 +354,6 @@ function buildWinnerEmailHtml(winnerEntry, round, variant = "provisioned") {
               </p>
             </td>
           </tr>
-
         </table>
       </td>
     </tr>
@@ -329,24 +392,10 @@ function buildWinnerEmailText(winnerEntry, round, variant = "provisioned") {
   ].join("\n");
 }
 
-async function sendPostmarkEmail(winnerEntry, round, variant = "provisioned", subjectOverride = null) {
+async function sendRawPostmark({ to, subject, htmlBody, textBody, tag }) {
   if (!POSTMARK_SERVER_TOKEN) {
     return { status: "pending_postmark_token", detail: "POSTMARK_SERVER_TOKEN not configured." };
   }
-  if (!winnerEntry || !winnerEntry.email) {
-    return { status: "no_eligible_email", detail: "No email address available." };
-  }
-
-  const prize = round.prize || PRIZE_TEXT;
-  const defaultSubjects = {
-    provisioned: `🏆 You won ${prize} — already loaded in Teal!`,
-    awaiting_signup: `🏆 You won ${prize}! Sign up on Teal to claim them`,
-    claim_fulfilled: `🎁 Your ${prize} are now live in Teal!`,
-  };
-  const subject = subjectOverride || defaultSubjects[variant] || defaultSubjects.provisioned;
-  const htmlBody = buildWinnerEmailHtml(winnerEntry, round, variant);
-  const textBody = buildWinnerEmailText(winnerEntry, round, variant);
-
   try {
     const res = await fetch("https://api.postmarkapp.com/email", {
       method: "POST",
@@ -357,31 +406,69 @@ async function sendPostmarkEmail(winnerEntry, round, variant = "provisioned", su
       },
       body: JSON.stringify({
         From: POSTMARK_FROM,
-        To: winnerEntry.email,
+        To: to,
         Subject: subject,
         HtmlBody: htmlBody,
         TextBody: textBody,
         MessageStream: POSTMARK_MESSAGE_STREAM,
-        Tag: `teal-arcade-${variant}`,
+        Tag: tag,
       }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { status: "error", detail: body.Message || `HTTP ${res.status}`, code: body.ErrorCode || null };
     }
-    return {
-      status: "sent",
-      provider: "postmark",
-      variant,
-      messageId: body.MessageID || null,
-      sentAt: new Date().toISOString(),
-    };
+    return { status: "sent", provider: "postmark", messageId: body.MessageID || null, sentAt: new Date().toISOString() };
   } catch (err) {
     return { status: "error", detail: err.message };
   }
 }
 
-// Check any pending winners who hadn't signed up for Teal 4 yet — auto-provision the moment they join!
+async function sendPostmarkEmail(winnerEntry, round, variant = "provisioned", subjectOverride = null) {
+  if (!winnerEntry || !winnerEntry.email) {
+    return { status: "no_eligible_email", detail: "No email address available." };
+  }
+  const prize = round.prize || PRIZE_TEXT;
+  const defaultSubjects = {
+    provisioned: `🏆 You won ${prize} — already loaded in Teal!`,
+    awaiting_signup: `🏆 You won ${prize}! Sign up on Teal to claim them`,
+    claim_fulfilled: `🎁 Your ${prize} are now live in Teal!`,
+  };
+  const result = await sendRawPostmark({
+    to: winnerEntry.email,
+    subject: subjectOverride || defaultSubjects[variant] || defaultSubjects.provisioned,
+    htmlBody: buildWinnerEmailHtml(winnerEntry, round, variant),
+    textBody: buildWinnerEmailText(winnerEntry, round, variant),
+    tag: `teal-arcade-${variant}`,
+  });
+  return { ...result, variant };
+}
+
+async function sendAdminMagicLink(email, verifyUrl) {
+  const htmlBody = `<!DOCTYPE html>
+<html><body style="margin:0;padding:28px 14px;background:#041412;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#f8f7f2;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#071f1c;border:2px solid #6ce8c6;border-radius:10px;">
+    <tr><td style="padding:24px 26px;">
+      <div style="font-size:22px;font-weight:800;color:#f8f7f2;margin-bottom:4px;">teal <span style="font-family:Georgia,serif;font-style:italic;font-size:13px;color:#6ce8c6;font-weight:400;">Arcade Admin</span></div>
+      <h1 style="margin:14px 0 8px;font-size:20px;color:#ffd23f;">Sign in to Giveaway Admin</h1>
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.55;color:#cde8e2;">
+        Click the button below to sign into the Teal Arcade dashboard at <strong>level-up.tealhq.com/admin</strong>. This one-time link expires in 15 minutes.
+      </p>
+      <a href="${verifyUrl}" style="display:inline-block;padding:12px 22px;background:#ffd23f;color:#0a211d;font-weight:800;text-decoration:none;border-radius:6px;font-size:14px;">▶ Sign In to Admin Dashboard</a>
+      <p style="margin:18px 0 0;font-size:12px;color:#7ca8a0;">Requested for ${escapeHtml(email)}. If you didn't request this link, you can safely ignore this email.</p>
+    </td></tr>
+  </table>
+</body></html>`;
+  const textBody = `Sign in to Teal Arcade Admin (${email}):\n${verifyUrl}\n\nThis one-time link expires in 15 minutes.`;
+  return sendRawPostmark({
+    to: email,
+    subject: "🔐 Your Teal Arcade Admin Sign-In Link",
+    htmlBody,
+    textBody,
+    tag: "teal-arcade-admin-login",
+  });
+}
+
 async function processPendingClaims() {
   if (!tealCredits.isConfigured() || !Array.isArray(db.pendingClaims) || db.pendingClaims.length === 0) {
     return [];
@@ -418,7 +505,6 @@ async function processPendingClaims() {
         );
         dirty = true;
         updates.push({ claimId: claim.id, email: claim.email, status: "provisioned" });
-        console.log(`[TealCredits] Auto-provisioned pending winner ${claim.email} (Round #${claim.roundNumber})!`);
       }
     } catch (err) {
       console.error(`[TealCredits] Pending claim error for ${claim.email}:`, err.message);
@@ -500,14 +586,17 @@ async function finalizeCurrentRoundIfEnded(force = false) {
   db.pastRounds = db.pastRounds.slice(0, 24);
   db.currentRound = createFreshRound((round.roundNumber || 1) + 1);
   saveDB(db);
-  console.log(`[Giveaway] Finalized Round #${archived.roundNumber}. Provision:`, provisionResult.status, "Email:", emailResult.status);
   return archived;
 }
 
-// Poll every 60 seconds for round expiration AND pending winners who just signed up on Teal 4!
 setInterval(() => {
   finalizeCurrentRoundIfEnded(false).catch((err) => console.error("Round check error:", err));
   processPendingClaims().catch((err) => console.error("Pending claim poll error:", err));
+  // Prune expired magic links
+  const now = Date.now();
+  for (const [k, v] of magicTokens.entries()) {
+    if (v.expiresAt < now) magicTokens.delete(k);
+  }
 }, 60 * 1000);
 
 function setCors(req, res) {
@@ -541,17 +630,76 @@ function readBody(req) {
   });
 }
 
-function isAdminAuthorized(req, urlObj) {
-  if (!ADMIN_TOKEN) return false;
-  const headerToken = req.headers["x-admin-token"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const queryToken = urlObj.searchParams.get("token") || "";
-  const candidate = headerToken || queryToken;
-  if (!candidate || candidate.length !== ADMIN_TOKEN.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(ADMIN_TOKEN));
+function renderAdminLoginHtml(errorMsg = "") {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Teal Arcade · Team Sign In</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: radial-gradient(circle at 50% 10%, #0e3832 0%, #051816 70%); color: #f8f7f2; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { width: 100%; max-width: 430px; background: #082420; border: 2px solid #6ce8c6; border-radius: 12px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,0.55); }
+    .brand { font-size: 26px; font-weight: 800; letter-spacing: -1px; margin-bottom: 4px; }
+    .brand span { font-family: Georgia, serif; font-style: italic; font-size: 14px; font-weight: 400; color: #6ce8c6; margin-left: 6px; }
+    h1 { margin: 14px 0 8px; font-size: 20px; color: #ffd23f; }
+    p { margin: 0 0 18px; font-size: 14px; line-height: 1.5; color: #cde8e2; }
+    input { width: 100%; box-sizing: border-box; background: #051614; border: 1.5px solid #2b6e63; color: #f8f7f2; padding: 11px 12px; border-radius: 7px; font-size: 14px; margin-bottom: 12px; }
+    input:focus { outline: none; border-color: #ffd23f; }
+    button { width: 100%; background: #ffd23f; color: #09211d; border: none; padding: 12px; border-radius: 7px; font-weight: 800; font-size: 14px; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .msg { margin-top: 14px; font-size: 13px; color: #6ce8c6; min-height: 18px; line-height: 1.45; }
+    .msg.err { color: #ff7a7e; }
+    .hint { margin-top: 16px; font-size: 12px; color: #7ca8a0; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">teal<span>Arcade Admin</span></div>
+    <h1>Team Sign In</h1>
+    <p>Enter your <strong>@tealhq.com</strong> email and we'll send you a one-click sign-in link via Postmark.</p>
+    <form id="login-form">
+      <input id="email" type="email" placeholder="you@tealhq.com" autocomplete="email" required />
+      <button id="submit-btn" type="submit">✉ Send Magic Sign-In Link</button>
+    </form>
+    <div id="msg" class="msg ${errorMsg ? "err" : ""}">${escapeHtml(errorMsg)}</div>
+    <div class="hint">Restricted to @tealhq.com team members · 7-day session</div>
+  </div>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("email").value.trim();
+      const btn = document.getElementById("submit-btn");
+      const msg = document.getElementById("msg");
+      btn.disabled = true;
+      btn.textContent = "Sending link...";
+      msg.className = "msg";
+      msg.textContent = "";
+      try {
+        const res = await fetch("/api/admin/request-link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not send link");
+        msg.textContent = "✓ Sign-in link sent to " + email + "! Check your inbox and click the button to open the dashboard.";
+        btn.textContent = "✓ Link Sent";
+      } catch (err) {
+        msg.className = "msg err";
+        msg.textContent = err.message;
+        btn.disabled = false;
+        btn.textContent = "✉ Send Magic Sign-In Link";
+      }
+    });
+  </script>
+</body>
+</html>`;
 }
 
-function renderAdminHtml(token) {
-  const safeToken = escapeHtml(token);
+function renderAdminHtml(auth) {
+  const tokenParam = auth.token ? `&token=${encodeURIComponent(auth.token)}` : "";
+  const tokenQuery = auth.token ? `?token=${encodeURIComponent(auth.token)}` : "";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -561,7 +709,9 @@ function renderAdminHtml(token) {
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #061c19; color: #f8f7f2; margin: 0; padding: 28px; }
     .wrap { max-width: 980px; margin: 0 auto; }
-    h1 { color: #ffd23f; margin: 0 0 8px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    h1 { color: #ffd23f; margin: 0; }
+    .user-pill { font-size: 12.5px; color: #9dc8bf; display: flex; align-items: center; gap: 10px; }
     .card { background: #0b2c27; border: 1px solid #2b6e63; border-radius: 10px; padding: 18px; margin-bottom: 18px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(108,232,198,0.16); }
@@ -577,17 +727,23 @@ function renderAdminHtml(token) {
 </head>
 <body>
   <div class="wrap">
-    <h1>🏆 Teal Arcade · Giveaway Admin</h1>
+    <div class="topbar">
+      <h1>🏆 Teal Arcade · Giveaway Admin</h1>
+      <div class="user-pill">
+        <span>Signed in as <strong>${escapeHtml(auth.email)}</strong></span>
+        ${auth.via === "session" ? '<button class="sec" style="margin:0;padding:6px 10px;font-size:12px;" onclick="logout()">Sign Out</button>' : ""}
+      </div>
+    </div>
     <p id="meta">Loading contest state...</p>
     <div class="card">
       <button onclick="downloadCsv()">⬇ Export Sign-Ups CSV</button>
-      <a class="btn sec" href="/admin/email-preview?variant=provisioned&token=${safeToken}" target="_blank">👁 Email: Provisioned</a>
-      <a class="btn sec" href="/admin/email-preview?variant=awaiting_signup&token=${safeToken}" target="_blank">👁 Email: Sign-Up Prompt</a>
+      <a class="btn sec" href="/admin/email-preview?variant=provisioned${tokenParam}" target="_blank">👁 Email: Provisioned</a>
+      <a class="btn sec" href="/admin/email-preview?variant=awaiting_signup${tokenParam}" target="_blank">👁 Email: Sign-Up Prompt</a>
       <button class="sec" onclick="checkClaims()">🔄 Check Pending Sign-Ups</button>
       <button class="sec" onclick="finalizeRound()">🏁 End Round &amp; Provision Winner</button>
       <button class="danger" onclick="resetLeaderboard()">🗑 Clear Leaderboard</button>
       <div style="margin-top:12px;">
-        <input id="test-email-input" type="email" placeholder="you@tealhq.com" />
+        <input id="test-email-input" type="email" placeholder="you@tealhq.com" value="${auth.via === "session" ? escapeHtml(auth.email) : ""}" />
         <select id="test-variant">
           <option value="provisioned">Credits Already Added (has Teal account)</option>
           <option value="awaiting_signup">Prompt to Sign Up (no Teal account yet)</option>
@@ -611,11 +767,12 @@ function renderAdminHtml(token) {
     </div>
   </div>
   <script>
-    const TOKEN = "${safeToken}";
+    const TOKEN_QS = "${tokenQuery}";
     let latestData = null;
 
     async function load() {
-      const res = await fetch("/api/admin/overview?token=" + encodeURIComponent(TOKEN));
+      const res = await fetch("/api/admin/overview" + TOKEN_QS);
+      if (res.status === 401) { window.location.reload(); return; }
       const data = await res.json();
       latestData = data;
       document.getElementById("meta").innerHTML =
@@ -651,8 +808,13 @@ function renderAdminHtml(token) {
         : "<p>No completed rounds yet.</p>";
     }
 
+    async function logout() {
+      await fetch("/api/admin/logout", { method: "POST" });
+      window.location.href = "/admin";
+    }
+
     async function checkClaims() {
-      const res = await fetch("/api/admin/process-claims?token=" + encodeURIComponent(TOKEN), { method: "POST" });
+      const res = await fetch("/api/admin/process-claims" + TOKEN_QS, { method: "POST" });
       const data = await res.json();
       document.getElementById("action-msg").textContent = "Checked pending claims: " + JSON.stringify(data.updated);
       load();
@@ -660,7 +822,7 @@ function renderAdminHtml(token) {
 
     async function finalizeRound() {
       if (!confirm("End the current round now, provision 1,000 credits (or queue signup claim), and email the #1 winner?")) return;
-      const res = await fetch("/api/admin/finalize-round?token=" + encodeURIComponent(TOKEN), { method: "POST" });
+      const res = await fetch("/api/admin/finalize-round" + TOKEN_QS, { method: "POST" });
       const data = await res.json();
       document.getElementById("action-msg").textContent = "Finalized Round #" + data.archived.roundNumber + " | Provision: " + JSON.stringify(data.archived.provisionStatus);
       load();
@@ -668,7 +830,7 @@ function renderAdminHtml(token) {
 
     async function resetLeaderboard() {
       if (!confirm("Clear ALL scores, pending claims, and past rounds and start a fresh Round #1?")) return;
-      const res = await fetch("/api/admin/reset-leaderboard?token=" + encodeURIComponent(TOKEN), { method: "POST" });
+      const res = await fetch("/api/admin/reset-leaderboard" + TOKEN_QS, { method: "POST" });
       const data = await res.json();
       document.getElementById("action-msg").textContent = data.ok ? "Leaderboard cleared! Fresh Round #1 started." : "Error resetting.";
       load();
@@ -678,7 +840,7 @@ function renderAdminHtml(token) {
       const to = document.getElementById("test-email-input").value.trim();
       const variant = document.getElementById("test-variant").value;
       if (!to) return alert("Enter an email address first.");
-      const res = await fetch("/api/admin/test-email?token=" + encodeURIComponent(TOKEN), {
+      const res = await fetch("/api/admin/test-email" + TOKEN_QS, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ to, variant })
@@ -733,6 +895,7 @@ const server = http.createServer(async (req, res) => {
       tealDbConnected: dbHealth.connected,
       postmarkConfigured: Boolean(POSTMARK_SERVER_TOKEN),
       postmarkFrom: POSTMARK_FROM,
+      adminMagicLoginDomains: ALLOWED_ADMIN_DOMAINS,
     });
   }
 
@@ -772,7 +935,7 @@ const server = http.createServer(async (req, res) => {
   if (pathname === "/api/scores" && req.method === "POST") {
     await finalizeCurrentRoundIfEnded(false);
     const ip = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
-    if (isRateLimited(ip)) {
+    if (isRateLimited(`score:${ip}`, 25)) {
       return sendJson(req, res, 429, { error: "Too many submissions — take a quick coffee break!" });
     }
 
@@ -859,22 +1022,76 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Private Admin Dashboard & APIs
-  if (pathname === "/admin" && req.method === "GET") {
-    if (!isAdminAuthorized(req, urlObj)) {
-      res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Unauthorized — pass ?token=<ADMIN_TOKEN>.");
+  // Admin Magic-Link Login Request
+  if (pathname === "/api/admin/request-link" && req.method === "POST") {
+    const ip = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+    if (isRateLimited(`magic:${ip}`, 8, 15 * 60 * 1000)) {
+      return sendJson(req, res, 429, { error: "Too many sign-in attempts — please wait a few minutes." });
+    }
+    try {
+      const body = await readBody(req);
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!isAllowedAdminEmail(email)) {
+        return sendJson(req, res, 403, { error: "Admin sign-in is restricted to @tealhq.com team emails." });
+      }
+      const token = crypto.randomBytes(32).toString("hex");
+      magicTokens.set(token, { email, expiresAt: Date.now() + 15 * 60 * 1000 });
+      const baseOrigin = GAME_PUBLIC_URL.replace(/\/$/, "");
+      const verifyUrl = `${baseOrigin}/admin/verify?magic=${token}`;
+      const sent = await sendAdminMagicLink(email, verifyUrl);
+      if (sent.status !== "sent") {
+        return sendJson(req, res, 500, { error: `Failed sending magic link: ${sent.detail || sent.status}` });
+      }
+      return sendJson(req, res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(req, res, 400, { error: err.message });
+    }
+  }
+
+  // Admin Magic-Link Verification -> Sets 7-day HttpOnly Secure Session Cookie
+  if (pathname === "/admin/verify" && req.method === "GET") {
+    const magic = urlObj.searchParams.get("magic") || "";
+    const record = magicTokens.get(magic);
+    if (!record || record.expiresAt < Date.now()) {
+      magicTokens.delete(magic);
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(renderAdminLoginHtml("That sign-in link has expired or was already used. Request a fresh one below."));
       return;
     }
+    magicTokens.delete(magic);
+    const cookieVal = signSession(record.email);
+    const isHttps = req.headers["x-forwarded-proto"] === "https" || GAME_PUBLIC_URL.startsWith("https://");
+    const cookieFlags = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 60 * 60}${isHttps ? "; Secure" : ""}`;
+    res.writeHead(302, {
+      "Set-Cookie": `teal_arcade_admin=${encodeURIComponent(cookieVal)}; ${cookieFlags}`,
+      Location: "/admin",
+    });
+    res.end();
+    return;
+  }
+
+  if (pathname === "/api/admin/logout" && req.method === "POST") {
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Set-Cookie": "teal_arcade_admin=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+    });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  // Admin Dashboard (shows sleek @tealhq.com sign-in screen when unauthenticated!)
+  if (pathname === "/admin" && req.method === "GET") {
+    const auth = getAdminAuth(req, urlObj);
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(renderAdminHtml(urlObj.searchParams.get("token") || ""));
+    res.end(auth.authorized ? renderAdminHtml(auth) : renderAdminLoginHtml());
     return;
   }
 
   if (pathname === "/admin/email-preview" && req.method === "GET") {
-    if (!isAdminAuthorized(req, urlObj)) {
-      res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Unauthorized — pass ?token=<ADMIN_TOKEN>.");
+    const auth = getAdminAuth(req, urlObj);
+    if (!auth.authorized) {
+      res.writeHead(302, { Location: "/admin" });
+      res.end();
       return;
     }
     const variant = ["provisioned", "awaiting_signup", "claim_fulfilled"].includes(urlObj.searchParams.get("variant"))
@@ -895,76 +1112,76 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pathname === "/api/admin/overview" && req.method === "GET") {
-    if (!isAdminAuthorized(req, urlObj)) return sendJson(req, res, 401, { error: "Unauthorized" });
-    const currentEntries = sortScores(db.scores.filter((s) => s.roundId === db.currentRound.id));
-    const tealDb = await tealCredits.checkConnection();
-    return sendJson(req, res, 200, {
-      currentRound: db.currentRound,
-      currentEntries,
-      pendingClaims: db.pendingClaims,
-      pastRounds: db.pastRounds,
-      tealDb,
-      postmarkConfigured: Boolean(POSTMARK_SERVER_TOKEN),
-      postmarkFrom: POSTMARK_FROM,
-    });
-  }
+  // Protected Admin APIs (cookie session OR ADMIN_TOKEN)
+  if (pathname.startsWith("/api/admin/")) {
+    const auth = getAdminAuth(req, urlObj);
+    if (!auth.authorized) return sendJson(req, res, 401, { error: "Unauthorized" });
 
-  if (pathname === "/api/admin/process-claims" && req.method === "POST") {
-    if (!isAdminAuthorized(req, urlObj)) return sendJson(req, res, 401, { error: "Unauthorized" });
-    const updated = await processPendingClaims();
-    return sendJson(req, res, 200, { ok: true, updated });
-  }
+    if (pathname === "/api/admin/overview" && req.method === "GET") {
+      const currentEntries = sortScores(db.scores.filter((s) => s.roundId === db.currentRound.id));
+      const tealDb = await tealCredits.checkConnection();
+      return sendJson(req, res, 200, {
+        currentRound: db.currentRound,
+        currentEntries,
+        pendingClaims: db.pendingClaims,
+        pastRounds: db.pastRounds,
+        tealDb,
+        postmarkConfigured: Boolean(POSTMARK_SERVER_TOKEN),
+        postmarkFrom: POSTMARK_FROM,
+      });
+    }
 
-  if (pathname === "/api/admin/finalize-round" && req.method === "POST") {
-    if (!isAdminAuthorized(req, urlObj)) return sendJson(req, res, 401, { error: "Unauthorized" });
-    const archived = await finalizeCurrentRoundIfEnded(true);
-    return sendJson(req, res, 200, { ok: true, archived, nextRound: db.currentRound });
-  }
+    if (pathname === "/api/admin/process-claims" && req.method === "POST") {
+      const updated = await processPendingClaims();
+      return sendJson(req, res, 200, { ok: true, updated });
+    }
 
-  if (pathname === "/api/admin/reset-leaderboard" && req.method === "POST") {
-    if (!isAdminAuthorized(req, urlObj)) return sendJson(req, res, 401, { error: "Unauthorized" });
-    db = {
-      currentRound: createFreshRound(1),
-      pastRounds: [],
-      pendingClaims: [],
-      scores: [],
-    };
-    saveDB(db);
-    console.log("[Admin] Leaderboard & claims reset to clean Round #1.");
-    return sendJson(req, res, 200, { ok: true, currentRound: db.currentRound, totalScores: 0 });
-  }
+    if (pathname === "/api/admin/finalize-round" && req.method === "POST") {
+      const archived = await finalizeCurrentRoundIfEnded(true);
+      return sendJson(req, res, 200, { ok: true, archived, nextRound: db.currentRound });
+    }
 
-  if (pathname === "/api/admin/test-email" && req.method === "POST") {
-    if (!isAdminAuthorized(req, urlObj)) return sendJson(req, res, 401, { error: "Unauthorized" });
-    try {
-      const body = await readBody(req);
-      const to = String(body.to || "").trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-        return sendJson(req, res, 400, { error: "Valid 'to' email address is required." });
-      }
-      const variant = ["provisioned", "awaiting_signup", "claim_fulfilled"].includes(body.variant)
-        ? body.variant
-        : "provisioned";
-      const sampleWinner = {
-        name: "TealChamp",
-        email: to,
-        score: 21750,
-        roles: 148,
-        level: 7,
-        worldCode: "W1-4",
-        mode: "easy",
-        timeSec: 138.8,
+    if (pathname === "/api/admin/reset-leaderboard" && req.method === "POST") {
+      db = {
+        currentRound: createFreshRound(1),
+        pastRounds: [],
+        pendingClaims: [],
+        scores: [],
       };
-      const result = await sendPostmarkEmail(
-        sampleWinner,
-        db.currentRound,
-        variant,
-        `[TEST] 🏆 You won ${db.currentRound.prize} on Teal Arcade!`
-      );
-      return sendJson(req, res, 200, { ok: result.status === "sent", result });
-    } catch (err) {
-      return sendJson(req, res, 400, { error: err.message });
+      saveDB(db);
+      return sendJson(req, res, 200, { ok: true, currentRound: db.currentRound, totalScores: 0 });
+    }
+
+    if (pathname === "/api/admin/test-email" && req.method === "POST") {
+      try {
+        const body = await readBody(req);
+        const to = String(body.to || "").trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+          return sendJson(req, res, 400, { error: "Valid 'to' email address is required." });
+        }
+        const variant = ["provisioned", "awaiting_signup", "claim_fulfilled"].includes(body.variant)
+          ? body.variant
+          : "provisioned";
+        const sampleWinner = {
+          name: "TealChamp",
+          email: to,
+          score: 21750,
+          roles: 148,
+          level: 7,
+          worldCode: "W1-4",
+          mode: "easy",
+          timeSec: 138.8,
+        };
+        const result = await sendPostmarkEmail(
+          sampleWinner,
+          db.currentRound,
+          variant,
+          `[TEST] 🏆 You won ${db.currentRound.prize} on Teal Arcade!`
+        );
+        return sendJson(req, res, 200, { ok: result.status === "sent", result });
+      } catch (err) {
+        return sendJson(req, res, 400, { error: err.message });
+      }
     }
   }
 
